@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.venv/
+venv/
+env/
+*.egg-info/
+dist/
+build/
+
+# Database
+backend/db.sqlite
+
+# Mixamo 下载的临时 FBX 和输出（体积大，不入库）
+backend/scripts/downloads/characters/
+backend/scripts/downloads/animations/
+backend/scripts/output/
+
+# Claude Code 本地配置
+.claude/settings.local.json
+.verify/
+
+# macOS
+.DS_Store
+**/.DS_Store
+
+# IDE
+.vscode/
+.idea/
