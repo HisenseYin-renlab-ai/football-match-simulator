@@ -28,3 +28,9 @@ backend/scripts/output/
 # IDE
 .vscode/
 .idea/
+
+# Playwright / test artifacts
+.playwright-mcp/
+
+# Screenshots taken during local iteration
+/*.png

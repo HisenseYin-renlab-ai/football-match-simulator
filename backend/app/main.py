@@ -1,15 +1,19 @@
 import os
-from fastapi import FastAPI, HTTPException
+import uuid
+import asyncio
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .db import init_db, db
 from .predict.service import predict_match
+from .predict.lineups import pick_lineup, load_coach_formation
+from .game.engine import build_game, run_game, games
+from .game.ws_manager import manager
 
-app = FastAPI(title="Football Match Simulator", version="0.1.0")
+app = FastAPI(title="Football Match Simulator", version="0.2.0")
 
-# Serve player GLB models
 _static_dir = os.path.join(os.path.dirname(__file__), "..", "static")
 app.mount("/static", StaticFiles(directory=_static_dir), name="static")
 
@@ -20,6 +24,8 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+
+# ─── request/response models ────────────────────────────────────────────────
 
 class PredictContext(BaseModel):
     competition: str | None = None
@@ -34,10 +40,19 @@ class PredictRequest(BaseModel):
     context: PredictContext | None = None
 
 
+class GameStartRequest(BaseModel):
+    home_team_id: int
+    away_team_id: int
+
+
+# ─── startup ────────────────────────────────────────────────────────────────
+
 @app.on_event("startup")
 def _startup() -> None:
     init_db()
 
+
+# ─── original endpoints (kept for compatibility) ────────────────────────────
 
 @app.get("/health")
 def health() -> dict:
@@ -48,7 +63,8 @@ def health() -> dict:
 def list_teams() -> list[dict]:
     with db() as conn:
         rows = conn.execute(
-            "SELECT id, name, name_zh, country_code, primary_color, secondary_color, elo_rating FROM teams ORDER BY elo_rating DESC"
+            "SELECT id, name, name_zh, country_code, primary_color, secondary_color, elo_rating "
+            "FROM teams ORDER BY elo_rating DESC"
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -74,3 +90,111 @@ def predict(req: PredictRequest) -> dict:
         return predict_match(req.home_team_id, req.away_team_id, seed=req.seed)
     except ValueError as e:
         raise HTTPException(404, str(e)) from e
+
+
+# ─── LLM game endpoints ─────────────────────────────────────────────────────
+
+def _fetch_team_and_players(conn, team_id: int) -> tuple[dict, list[dict], list[dict], str]:
+    team_row = conn.execute(
+        "SELECT id, name, name_zh, country_code, primary_color, secondary_color, elo_rating, "
+        "attack, defense FROM teams WHERE id = ?",
+        (team_id,),
+    ).fetchone()
+    if not team_row:
+        raise ValueError(f"team {team_id} not found")
+    team = dict(team_row)
+
+    player_rows = conn.execute(
+        """SELECT id, full_name, name_zh, position, jersey_number,
+                  overall, pace, shooting, passing, dribbling, defending, physical,
+                  is_starter, photo_url
+             FROM players WHERE team_id = ? ORDER BY is_starter DESC, overall DESC""",
+        (team_id,),
+    ).fetchall()
+    players = [dict(r) for r in player_rows]
+
+    formation = load_coach_formation(conn, team_id)
+    starters, bench = pick_lineup(players, formation)
+    return team, starters, bench, formation
+
+
+@app.post("/game/start")
+async def game_start(req: GameStartRequest) -> dict:
+    if req.home_team_id == req.away_team_id:
+        raise HTTPException(400, "home and away teams must be different")
+
+    match_id = str(uuid.uuid4())[:8]
+
+    with db() as conn:
+        home_team, home_starters, home_bench, home_form = _fetch_team_and_players(conn, req.home_team_id)
+        away_team, away_starters, away_bench, away_form = _fetch_team_and_players(conn, req.away_team_id)
+
+    state = build_game(
+        match_id=match_id,
+        home_team=home_team,
+        away_team=away_team,
+        home_players=home_starters,
+        away_players=away_starters,
+        home_formation=home_form,
+        away_formation=away_form,
+    )
+    games[match_id] = state
+
+    # Start game loop as background task
+    asyncio.create_task(run_game(match_id))
+
+    def _player_dto(p: dict) -> dict:
+        return {
+            "id": p["id"],
+            "name": p["full_name"],
+            "name_zh": p.get("name_zh"),
+            "position": p["position"],
+            "jersey_number": p.get("jersey_number"),
+            "overall": p.get("overall"),
+            "pace": p.get("pace"),
+            "shooting": p.get("shooting"),
+            "passing": p.get("passing"),
+            "dribbling": p.get("dribbling"),
+            "defending": p.get("defending"),
+            "physical": p.get("physical"),
+            "photo_url": p.get("photo_url"),
+        }
+
+    return {
+        "match_id": match_id,
+        "home_team": home_team,
+        "away_team": away_team,
+        "lineups": {
+            "home": {
+                "formation": home_form,
+                "starters": [_player_dto(p) for p in home_starters],
+                "bench": [_player_dto(p) for p in home_bench],
+            },
+            "away": {
+                "formation": away_form,
+                "starters": [_player_dto(p) for p in away_starters],
+                "bench": [_player_dto(p) for p in away_bench],
+            },
+        },
+        "meta": {"home_xG": 0, "away_xG": 0},
+        "timeline": [],
+    }
+
+
+@app.websocket("/ws/game/{match_id}")
+async def ws_game(match_id: str, ws: WebSocket) -> None:
+    if match_id not in games:
+        await ws.close(code=4004)
+        return
+
+    await manager.connect(match_id, ws)
+    try:
+        while True:
+            # receive() handles text, bytes, disconnect — more robust than receive_text()
+            msg = await ws.receive()
+            if msg["type"] == "websocket.disconnect":
+                break
+    except Exception:
+        pass
+    finally:
+        manager.disconnect(match_id, ws)
