@@ -34,3 +34,8 @@ backend/scripts/output/
 
 # Screenshots taken during local iteration
 /*.png
+/*.jpeg
+/*.jpg
+
+# Local API-key documentation (contains live secrets — do NOT commit)
+LLM_API.md

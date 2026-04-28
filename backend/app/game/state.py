@@ -26,6 +26,7 @@ class BallState:
     pos: list[float] = field(default_factory=lambda: [0.0, 0.22, 0.0])
     vel: list[float] = field(default_factory=lambda: [0.0, 0.0, 0.0])
     carrier_id: int | None = None
+    carrier_pickup_ts: float = 0.0   # wall-clock time when current carrier picked up
     ignore_ms: float = 0.0        # grace period after kick
     last_kicker_id: int | None = None
 
@@ -57,8 +58,25 @@ class PlayerState:
     thought: str | None = None
     thought_ts: float = 0.0
     last_decision_ts: float = 0.0
-    decision_source: str = "?"    # "LLM" | "规则"
+    decision_source: str = "?"    # "LLM" | "规则" | "反应"
     last_intent: dict | None = None   # full LLM response kept as "current orders"
+
+    # ── LLM inspection: what the player saw and how it replied ──
+    last_observation: dict | None = None     # the context JSON sent to LLM
+    last_observation_ts: float = 0.0
+    last_llm_response: dict | None = None    # LLM's JSON reply
+    last_llm_latency_ms: float = 0.0         # round-trip of last LLM call
+
+    # ── Kick charge-up (0.4-0.6s before ball is actually kicked) ──
+    charging_action: str | None = None       # "shoot" | "pass" while winding up
+    charging_target: list[float] | None = None
+    charging_target_player_id: int | None = None
+    charging_speed: float = 0.0
+    charging_start_ts: float = 0.0
+    charging_duration_ms: float = 500.0
+
+    # ── Reactive override: used by physics rules layer, cleared each tick ──
+    reactive_override: str | None = None     # "intercept" | "dodge" | "close_down"
 
     # Celebration (set after goal, cleared on kickoff)
     celebration_action: str | None = None   # "run_to_corner", "slide", etc.

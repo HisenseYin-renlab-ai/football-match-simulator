@@ -197,7 +197,7 @@
     .pp-team-header.away { color: #ff7b72; border-bottom: 1px solid rgba(255,123,114,0.2); }
     .pp-row {
       display: grid;
-      grid-template-columns: 26px 80px 32px 56px 1fr;
+      grid-template-columns: 26px 78px 30px 54px 1fr 22px;
       align-items: center;
       gap: 4px;
       padding: 4px 10px;
@@ -251,6 +251,85 @@
       padding: 5px 10px; font-size: 13px; cursor: pointer;
     }
     #btn-players:hover { background: rgba(50,60,70,0.9); }
+
+    /* ── LLM Inspector drawer (expanded row inside player panel) ── */
+    .pp-row-inspect {
+      grid-column: 1 / -1;
+      padding: 2px 10px 2px 38px;
+      display: flex; gap: 4px; align-items: center;
+    }
+    .pp-inspect-btn {
+      background: rgba(100,120,180,0.18); color: #9aaed4;
+      border: 1px solid rgba(100,120,180,0.35);
+      border-radius: 3px; font-size: 10px; padding: 1px 6px;
+      cursor: pointer; line-height: 1.2;
+    }
+    .pp-inspect-btn.active { background: rgba(100,120,180,0.4); color: #fff; }
+    .pp-inspect-btn:hover { background: rgba(100,120,180,0.3); }
+
+    /* LLM Inspector panel — shows observation + response + exec state */
+    #llm-inspector {
+      position: fixed;
+      right: 12px; top: 140px;
+      width: 360px; max-height: calc(100vh - 240px);
+      background: rgba(13,17,23,0.96);
+      border: 1px solid #30363d; border-radius: 10px;
+      backdrop-filter: blur(12px);
+      z-index: 40;
+      display: none;
+      flex-direction: column;
+      pointer-events: auto;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5);
+    }
+    #llm-inspector.show { display: flex; }
+    #llm-inspector-header {
+      padding: 8px 12px; border-bottom: 1px solid #30363d;
+      display: flex; justify-content: space-between; align-items: center;
+      flex-shrink: 0;
+    }
+    #llm-inspector-title {
+      font-size: 12px; font-weight: 700; color: #9aaed4;
+    }
+    #llm-inspector-close {
+      background: none; border: none; color: var(--muted);
+      font-size: 18px; cursor: pointer; line-height: 1;
+    }
+    #llm-inspector-body {
+      overflow-y: auto; flex: 1;
+      padding: 10px 12px;
+      font-size: 11px; line-height: 1.5;
+      font-family: "SF Mono", Consolas, monospace;
+    }
+    .ins-section { margin-bottom: 12px; }
+    .ins-label {
+      font-size: 10px; color: #9aaed4; text-transform: uppercase;
+      letter-spacing: 1px; margin-bottom: 4px;
+      font-family: -apple-system, system-ui, sans-serif;
+    }
+    .ins-kv { display: grid; grid-template-columns: 70px 1fr; gap: 2px 8px; }
+    .ins-kv .k { color: var(--muted); }
+    .ins-kv .v { color: var(--ink); word-break: break-word; }
+    .ins-json {
+      background: rgba(0,0,0,0.35);
+      padding: 6px 8px; border-radius: 4px;
+      font-size: 10.5px; white-space: pre-wrap;
+      color: #c9d1d9;
+      max-height: 200px; overflow-y: auto;
+    }
+    .ins-badge {
+      display: inline-block; padding: 1px 5px; border-radius: 3px;
+      font-size: 10px; font-weight: 600; margin-right: 4px;
+    }
+    .ins-badge.llm  { background: rgba(63,185,80,0.22); color: #3fb950; }
+    .ins-badge.rule { background: rgba(121,192,255,0.22); color: #79c0ff; }
+    .ins-badge.auto { background: rgba(255,165,0,0.22); color: #ffa500; }
+    .ins-charge-bar {
+      height: 4px; background: rgba(255,255,255,0.08);
+      border-radius: 2px; margin-top: 3px; overflow: hidden;
+    }
+    .ins-charge-bar > div {
+      height: 100%; background: #ffd43b; transition: width 0.1s linear;
+    }
   </style>
 </head>
 <body>
@@ -303,6 +382,17 @@
     </div>
     <div id="player-panel-body">
       <div style="color:var(--muted);padding:20px;text-align:center;font-size:12px;">开始模拟后显示</div>
+    </div>
+  </div>
+
+  <!-- LLM Inspector drawer -->
+  <div id="llm-inspector">
+    <div id="llm-inspector-header">
+      <div id="llm-inspector-title">🧠 LLM 详情</div>
+      <button id="llm-inspector-close">✕</button>
+    </div>
+    <div id="llm-inspector-body">
+      <div style="color:var(--muted);text-align:center;padding:24px 0;font-size:11px;">点击左侧球员行的「🧠」查看</div>
     </div>
   </div>
 
@@ -383,9 +473,11 @@ const fmt = (t, v) => t.replace(/\{(\w+)\}/g, (_,k) => v[k] ?? `{${k}}`);
 // ───────────────────────── Three.js scene setup ─────────────────────────
 const canvasEl = document.getElementById('c');
 const renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-renderer.shadowMap.enabled = true;
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// Lower pixelRatio & disable shadow map for performance — shadow re-render every frame
+// is the heaviest single cost in our scene. Capping pixelRatio at 1.5 trades crispness
+// for ~30% GPU savings on retina displays.
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.shadowMap.enabled = false;     // was true — saves a full re-render per frame
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.15;
@@ -1741,39 +1833,72 @@ function stepPlayers(dt) {
       if (p.idleAction) p.idleAction.setEffectiveWeight(0);
     }
 
-    // ── Normal movement ──
+    // ── Normal movement — velocity-based with acceleration and smooth turning ──
+    // Initialize velocity / yaw on first tick
+    if (!p.vel) p.vel = { x: 0, z: 0 };
+    if (p.yaw === undefined) p.yaw = p.mesh.rotation.y || 0;
+
     const dx = p.target.x - p.pos.x;
     const dz = p.target.z - p.pos.z;
     const dist = Math.hypot(dx, dz);
     const skill = (p.data?.pace ?? 70) / 100;
-    const speed = speedBase * (0.7 + skill * 0.5);
+    const maxSpeed = speedBase * (0.7 + skill * 0.5);
 
-    let moving = false;
+    // Desired velocity — full speed toward target, but slow down within last 3m (arrival)
+    let desiredVx = 0, desiredVz = 0;
     if (dist > 0.15) {
-      const nx = dx / dist, nz = dz / dist;
-      const step = Math.min(dist, speed * dt);
-      p.pos.x += nx * step;
-      p.pos.z += nz * step;
-      p.mesh.rotation.y = Math.atan2(nx, nz);
-      moving = true;
+      const arriveScale = Math.min(1, dist / 3.0);
+      const v = maxSpeed * arriveScale;
+      desiredVx = (dx / dist) * v;
+      desiredVz = (dz / dist) * v;
     }
 
-    if (!p.celebration_action) {
-      p.mesh.position.set(p.pos.x, p.pos.y, p.pos.z);
-    } else {
-      p.mesh.position.set(p.pos.x, p.pos.y, p.pos.z);
+    // Accelerate current velocity toward desired (caps direction change per frame → inertia)
+    const accel = 14.0; // m/s²
+    const dvx = desiredVx - p.vel.x;
+    const dvz = desiredVz - p.vel.z;
+    const dvMag = Math.hypot(dvx, dvz);
+    if (dvMag > 0.0001) {
+      const dvCap = accel * dt;
+      const k = Math.min(1, dvCap / dvMag);
+      p.vel.x += dvx * k;
+      p.vel.z += dvz * k;
     }
 
-    // Crossfade idle ↔ walk (skip for simple players — no animations)
-    if (p.walkAction && p.idleAction && !p.celebration_action) {
+    // Integrate position
+    p.pos.x += p.vel.x * dt;
+    p.pos.z += p.vel.z * dt;
+
+    const curSpeed = Math.hypot(p.vel.x, p.vel.z);
+
+    // Smooth yaw — slerp toward velocity direction, capped at angular rate
+    if (curSpeed > 0.25) {
+      const targetYaw = Math.atan2(p.vel.x, p.vel.z);
+      let diff = targetYaw - p.yaw;
+      // Normalize to [-PI, PI] so shortest turn is used
+      while (diff > Math.PI) diff -= 2 * Math.PI;
+      while (diff < -Math.PI) diff += 2 * Math.PI;
+      const turnRate = 7.5; // rad/s — about 1.2 full turns per sec max
+      const turnStep = Math.sign(diff) * Math.min(Math.abs(diff), turnRate * dt);
+      p.yaw += turnStep;
+    }
+    p.mesh.rotation.y = p.yaw;
+
+    p.mesh.position.set(p.pos.x, p.pos.y, p.pos.z);
+
+    // Animation — weight by actual speed, skip when charging a kick (kickAction handles weights)
+    if (p.walkAction && p.idleAction && !p.celebration_action && !p.charging_action) {
+      const walkRefSpeed = 3.5; // speed at which walk anim looks natural at timeScale=1
+      const t = Math.min(1, curSpeed / walkRefSpeed);
+      const targetWalk = t;
+      const targetIdle = 1 - t;
+      const k = Math.min(1, dt * 6);
       const tw = p.walkAction.getEffectiveWeight();
       const ti = p.idleAction.getEffectiveWeight();
-      const targetWalk = moving ? 1 : 0;
-      const targetIdle = moving ? 0 : 1;
-      const k = Math.min(1, dt * 8);
       p.walkAction.setEffectiveWeight(tw + (targetWalk - tw) * k);
       p.idleAction.setEffectiveWeight(ti + (targetIdle - ti) * k);
-      p.walkAction.timeScale = moving ? Math.min(2.4, speed / 3.5) : 1.0;
+      // Tie animation playback speed to actual locomotion speed (reduces foot-slide)
+      p.walkAction.timeScale = Math.max(0.5, Math.min(2.4, curSpeed / walkRefSpeed * 1.3));
     }
   }
 }
@@ -2056,6 +2181,32 @@ function _applyServerState() {
     p.celebration_action = sp.celebration_action || null;
     p.celebration_shout = sp.celebration_shout || null;
     p.celebration_emotion = sp.celebration_emotion || null;
+
+    // ── LLM inspection data ──
+    p.observation = sp.observation ?? p.observation ?? null;
+    p.observation_age_s = sp.observation_age_s ?? null;
+    p.llm_response = sp.llm_response ?? p.llm_response ?? null;
+    p.llm_latency_ms = sp.llm_latency_ms ?? null;
+
+    // ── Kick charge-up: trigger kickAction on client ──
+    const wasCharging = !!p.charging_action;
+    p.charging_action = sp.charging_action || null;
+    p.charging_progress = sp.charging_progress || 0;
+    if (p.charging_action && !wasCharging && p.kickAction) {
+      // Start kick animation ONCE
+      p.kickAction.reset();
+      p.kickAction.setEffectiveWeight(1).setEffectiveTimeScale(1.4).play();
+      if (p.walkAction) p.walkAction.setEffectiveWeight(0);
+      if (p.idleAction) p.idleAction.setEffectiveWeight(0);
+      p.kickAction.clampWhenFinished = true;
+      p.kickAction.loop = THREE.LoopOnce;
+    } else if (!p.charging_action && wasCharging && p.kickAction) {
+      // Kick released — fade back to walk/idle (the normal loop reweights)
+      p.kickAction.setEffectiveWeight(0);
+    }
+
+    p.reactive_override = sp.reactive_override || null;
+    p.stats = sp.stats || p.stats;
   }
 
   state.phase = sv.phase;
@@ -2074,8 +2225,18 @@ function _playerById(id) {
 }
 
 // ───────────────────────── Thought bubbles ─────────────────────────
+// Throttle thought bubble DOM rebuilds — expensive (22 elements × 60fps without it)
+let _bubbleLastUpdate = 0;
+const _bubbleProjTmp = new THREE.Vector3();
+// Pre-allocated reusable vector — avoid per-frame GC pressure on ball spin
+const _ballSpinAxis = new THREE.Vector3();
+
 function updateThoughtBubbles() {
   if (!state) return;
+  const nowMs = performance.now();
+  if (nowMs - _bubbleLastUpdate < 180) return;  // ~5-6 Hz is enough for text
+  _bubbleLastUpdate = nowMs;
+
   const container = document.getElementById('thoughts-container');
   container.innerHTML = '';
   const isCelebrating = state.phase === 'celebration';
@@ -2086,11 +2247,11 @@ function updateThoughtBubbles() {
       ? (p.celebration_shout || p.thought)
       : p.thought;
     if (!text) continue;
-    const worldPos = new THREE.Vector3(p.pos.x, 3.8, p.pos.z);
-    const sp = worldPos.project(camera);
-    if (sp.z > 1 || sp.z < -1) continue;
-    const x = (sp.x + 1) / 2 * window.innerWidth;
-    const y = (-sp.y + 1) / 2 * window.innerHeight;
+    _bubbleProjTmp.set(p.pos.x, 3.8, p.pos.z);
+    _bubbleProjTmp.project(camera);
+    if (_bubbleProjTmp.z > 1 || _bubbleProjTmp.z < -1) continue;
+    const x = (_bubbleProjTmp.x + 1) / 2 * window.innerWidth;
+    const y = (-_bubbleProjTmp.y + 1) / 2 * window.innerHeight;
     if (x < 0 || x > window.innerWidth || y < -40 || y > window.innerHeight) continue;
     const div = document.createElement('div');
     let cls = 'thought-bubble' + (p.team === 'away' ? ' away' : '');
@@ -2164,6 +2325,98 @@ function togglePlayerPanel() {
   document.getElementById('player-panel').classList.toggle('hidden', !_ppVisible);
 }
 
+// ── LLM Inspector state ──
+let _inspectorPlayerId = null;   // id of player currently being inspected (null = closed)
+
+function _inspectPlayer(playerId) {
+  _inspectorPlayerId = (_inspectorPlayerId === playerId) ? null : playerId;
+  document.getElementById('llm-inspector').classList.toggle('show', _inspectorPlayerId !== null);
+  renderInspector();
+  // Reflect active state in rows immediately (without waiting for throttle)
+  _ppLastUpdate = 0;
+  updatePlayerPanel();
+}
+
+function renderInspector() {
+  if (!state || _inspectorPlayerId == null) return;
+  const p = [...state.homePlayers, ...state.awayPlayers].find(x => x.data?.id === _inspectorPlayerId);
+  if (!p) return;
+  const title = document.getElementById('llm-inspector-title');
+  const body  = document.getElementById('llm-inspector-body');
+  title.textContent = `🧠 ${p.data.jersey_number ?? '?'} ${p.data.name_zh || p.data.name || ''} · ${p.data.position || p.role || ''}`;
+
+  const src = p.decision_source || '?';
+  const srcBadge =
+    src === 'LLM'   ? '<span class="ins-badge llm">LLM</span>'
+  : src === '规则' ? '<span class="ins-badge rule">规则</span>'
+  : src === '反应' ? '<span class="ins-badge auto">反应</span>'
+  : `<span class="ins-badge">${src}</span>`;
+  const reactive = p.reactive_override
+    ? `<span class="ins-badge auto">反射:${p.reactive_override}</span>`
+    : '';
+
+  // Exec state
+  const dist = (function(){
+    if (!p.pos || !p.target) return '-';
+    const d = Math.hypot(p.target.x - p.pos.x, p.target.z - p.pos.z);
+    return d.toFixed(1) + ' m';
+  })();
+  const speed = p.vel ? Math.hypot(p.vel.x, p.vel.z).toFixed(1) + ' m/s' : '-';
+
+  // Charging
+  let chargeHtml = '';
+  if (p.charging_action) {
+    const prog = Math.round((p.charging_progress || 0) * 100);
+    chargeHtml = `
+      <div class="ins-section">
+        <div class="ins-label">蓄力 · ${p.charging_action}</div>
+        <div class="ins-charge-bar"><div style="width:${prog}%"></div></div>
+      </div>`;
+  }
+
+  // Observation (LLM 看到的)
+  const obs = p.observation;
+  const obsAge = p.observation_age_s != null ? `${p.observation_age_s}s 前` : '无';
+  const obsHtml = obs
+    ? `<div class="ins-json">${_escapeHtml(JSON.stringify(obs, null, 2))}</div>`
+    : '<div style="color:var(--muted);font-size:11px;">尚未调用过 LLM</div>';
+
+  // LLM response
+  const rsp = p.llm_response;
+  const rspHtml = rsp
+    ? `<div class="ins-json">${_escapeHtml(JSON.stringify(rsp, null, 2))}</div>`
+    : '<div style="color:var(--muted);font-size:11px;">尚无 LLM 回复</div>';
+
+  const lat = p.llm_latency_ms != null ? `${p.llm_latency_ms} ms` : '-';
+
+  body.innerHTML = `
+    <div class="ins-section">
+      <div class="ins-label">执行状态</div>
+      <div class="ins-kv">
+        <div class="k">决策</div><div class="v">${srcBadge}${reactive}</div>
+        <div class="k">动作</div><div class="v">${_ACTION_ZH[p.action] || p.action || '-'} ${p.has_ball ? '⚽' : ''}</div>
+        <div class="k">想法</div><div class="v">${_escapeHtml(p.thought || '-')}</div>
+        <div class="k">位置</div><div class="v">[${p.pos.x.toFixed(1)}, ${p.pos.z.toFixed(1)}]</div>
+        <div class="k">目标</div><div class="v">[${p.target.x.toFixed(1)}, ${p.target.z.toFixed(1)}]  (${dist})</div>
+        <div class="k">速度</div><div class="v">${speed}</div>
+      </div>
+    </div>
+    ${chargeHtml}
+    <div class="ins-section">
+      <div class="ins-label">LLM 输入 · 观测（${obsAge}，延迟 ${lat}）</div>
+      ${obsHtml}
+    </div>
+    <div class="ins-section">
+      <div class="ins-label">LLM 输出 · 决策</div>
+      ${rspHtml}
+    </div>
+  `;
+}
+
+function _escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
+}
+
 function updatePlayerPanel() {
   if (!_ppVisible || !state) return;
   const now = performance.now();
@@ -2175,6 +2428,7 @@ function updatePlayerPanel() {
   const awayTeamName = state.result.away_team.name_zh || state.result.away_team.name || '客队';
 
   function makeRow(p) {
+    const pid  = p.data?.id;
     const num = p.data.jersey_number ?? '';
     const name = p.data.name_zh || p.data.name || '';
     const role = p.role || '';
@@ -2183,12 +2437,14 @@ function updatePlayerPanel() {
     const thought = p.thought || '';
     const isLLM = p.decision_source === 'LLM';
     const ballDot = p.has_ball ? '<span class="pp-ball-dot"></span>' : '';
+    const active = (pid === _inspectorPlayerId) ? ' active' : '';
     return `<div class="pp-row${p.has_ball ? ' has-ball' : ''}">
       <div class="pp-num">${num}</div>
       <div class="pp-name">${ballDot}${name}</div>
       <div class="pp-role">${role}</div>
       <div class="pp-action ${action}${isLLM ? ' llm' : ''}">${actionZh}</div>
       <div class="pp-thought">${thought}</div>
+      <button class="pp-inspect-btn${active}" data-pid="${pid}" title="查看 LLM 详情">🧠</button>
     </div>`;
   }
 
@@ -2198,10 +2454,21 @@ function updatePlayerPanel() {
   body.innerHTML =
     `<div class="pp-team-header home">🔵 ${homeTeamName}</div>${homeRows}` +
     `<div class="pp-team-header away">🔴 ${awayTeamName}</div>${awayRows}`;
+
+  // Also refresh inspector content if open
+  if (_inspectorPlayerId != null) renderInspector();
 }
 
 document.getElementById('btn-players').addEventListener('click', togglePlayerPanel);
 document.getElementById('player-panel-close').addEventListener('click', togglePlayerPanel);
+document.getElementById('llm-inspector-close').addEventListener('click', () => _inspectPlayer(_inspectorPlayerId));
+// Event delegation for 🧠 buttons
+document.getElementById('player-panel-body').addEventListener('click', (e) => {
+  const btn = e.target.closest?.('.pp-inspect-btn');
+  if (!btn) return;
+  const pid = parseInt(btn.dataset.pid, 10);
+  if (!isNaN(pid)) _inspectPlayer(pid);
+});
 
 // ───────────────────────── Lite 2D mode (gfootball-style top-down) ─────────────────────────
 let LITE_MODE = new URLSearchParams(location.search).has('lite')
@@ -2245,18 +2512,33 @@ function liteProject() {
 
 function stepPlayersLite(dt) {
   // Only update logical position; skip meshes, mixers, animations, celebrations, particles.
+  // Uses the same velocity+arrival model as stepPlayers so switching modes is seamless.
   const all = [...state.homePlayers, ...state.awayPlayers];
   for (const p of all) {
+    if (!p.vel) p.vel = { x: 0, z: 0 };
     const dx = p.target.x - p.pos.x;
     const dz = p.target.z - p.pos.z;
     const dist = Math.hypot(dx, dz);
+    const skill = (p.data?.pace ?? 70) / 100;
+    const maxSpeed = 7.5 * (0.7 + skill * 0.5);
+
+    let desiredVx = 0, desiredVz = 0;
     if (dist > 0.15) {
-      const skill = (p.data?.pace ?? 70) / 100;
-      const speed = 7.5 * (0.7 + skill * 0.5);
-      const step = Math.min(dist, speed * dt);
-      p.pos.x += dx / dist * step;
-      p.pos.z += dz / dist * step;
+      const v = maxSpeed * Math.min(1, dist / 3.0);
+      desiredVx = (dx / dist) * v;
+      desiredVz = (dz / dist) * v;
     }
+    const accel = 14.0;
+    const dvx = desiredVx - p.vel.x;
+    const dvz = desiredVz - p.vel.z;
+    const dvMag = Math.hypot(dvx, dvz);
+    if (dvMag > 0.0001) {
+      const k = Math.min(1, accel * dt / dvMag);
+      p.vel.x += dvx * k;
+      p.vel.z += dvz * k;
+    }
+    p.pos.x += p.vel.x * dt;
+    p.pos.z += p.vel.z * dt;
   }
 }
 
@@ -2405,8 +2687,16 @@ function updateThoughtBubblesLite() {
 // ───────────────────────── Main tick ─────────────────────────
 const _doRender = () => SIMPLE_RENDER ? renderer.render(scene, camera) : composer.render();
 
+// Throttle to ~30 FPS. Backend broadcasts at 5 Hz so 60 FPS just wastes GPU
+// on identical frames between pushes. 30 FPS is plenty for smooth interpolation.
+const TARGET_FRAME_MS = 1000 / 30;
+let _lastRenderTs = 0;
+
 function tick(ts) {
   requestAnimationFrame(tick);
+  if (ts - _lastRenderTs < TARGET_FRAME_MS - 1) return;  // skip frame to hit 30 FPS
+  _lastRenderTs = ts;
+
   if (!state) { if (!LITE_MODE) _doRender(); return; }
   const dt = Math.min(0.08, (ts - state.lastTs) / 1000);
   state.lastTs = ts;
@@ -2487,6 +2777,15 @@ function tick(ts) {
   _ballLight.position.copy(state.ball.pos);
   _ballLight.intensity = state.ball.carrier ? 0 : Math.min(4.5, _bspd * 0.32);
   _ballLight.color.setHex(_bspd > 12 ? 0xffd080 : 0x88ccff);
+
+  // Rolling ball spin — axis perpendicular to horizontal velocity, rate = speed / radius
+  if (_bspd > 0.3 && !state.ball.carrier) {
+    const hSpd = Math.hypot(state.ball.vel.x, state.ball.vel.z);
+    if (hSpd > 0.1) {
+      _ballSpinAxis.set(-state.ball.vel.z / hSpd, 0, state.ball.vel.x / hSpd);
+      state.ballMesh.rotateOnWorldAxis(_ballSpinAxis, (hSpd / 0.22) * dt);
+    }
+  }
 
   updateTrail();
   updateGoalParticles(dt);

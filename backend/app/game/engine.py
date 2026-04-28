@@ -94,7 +94,28 @@ def build_game(
         (p for p in home_ps if p.role in ("CM", "FW", "AM")), home_ps[6] if len(home_ps) > 6 else home_ps[0]
     )
     ball.carrier_id = kickoff_player.id
+    ball.carrier_pickup_ts = time.time()  # initialize hold-timer
     kickoff_player.has_ball = True
+
+    # Stagger first-decision times so 22 players don't all hit LLM at once.
+    # Each player's last_decision_ts is back-dated by a random fraction of their
+    # interval, so they become "due" at different moments in the first cycle.
+    import random as _r
+    from .llm_agent import (
+        BALL_CARRIER_INTERVAL, OTHER_PLAYER_INTERVAL, assign_player_channels,
+    )
+    now = time.time()
+    for p in home_ps + away_ps:
+        if p.role == "GK":
+            continue
+        interval = BALL_CARRIER_INTERVAL if p.has_ball else OTHER_PLAYER_INTERVAL
+        # Map id-based hash to a deterministic but spread-out offset in [0, interval)
+        offset = (p.id * 0.6180339887) % 1.0  # golden-ratio scrambling for even spread
+        p.last_decision_ts = now - offset * interval
+
+    # Bind each player to a fixed (provider, key) channel so concurrent decisions
+    # never queue on the same key. Stable for the rest of the match.
+    assign_player_channels([p.id for p in home_ps + away_ps])
 
     return GameState(
         match_id=match_id,
@@ -108,9 +129,26 @@ def build_game(
 
 
 def _state_snapshot(state: GameState) -> dict:
+    """Build a state frame. Heavy per-LLM-call fields (observation, llm_response,
+    stats) are only included when they've changed since the last snapshot —
+    saves ~90% of WebSocket bandwidth. Frontend keeps previous values when null.
+    """
     now = time.time()
     players_out = []
+    # Lazy-init per-match broadcast tracking
+    if not hasattr(state, "_broadcast_obs_ts"):
+        state._broadcast_obs_ts = {}   # player_id -> last-broadcast observation_ts
     for p in state.all_players:
+        # Only include LLM observation/response when they've been refreshed
+        # since we last sent them to clients.
+        last_sent_ts = state._broadcast_obs_ts.get(p.id, 0.0)
+        obs_changed = p.last_observation_ts > last_sent_ts
+        observation = p.last_observation if obs_changed else None
+        llm_response = p.last_llm_response if obs_changed else None
+        llm_latency_ms = round(p.last_llm_latency_ms, 0) if (obs_changed and p.last_llm_latency_ms) else None
+        if obs_changed:
+            state._broadcast_obs_ts[p.id] = p.last_observation_ts
+
         players_out.append({
             "id": p.id,
             "pos": [round(p.pos[0], 2), round(p.pos[1], 2)],
@@ -127,6 +165,19 @@ def _state_snapshot(state: GameState) -> dict:
             "celebration_shout": p.celebration_shout,
             "celebration_emotion": p.celebration_emotion,
             "intent": p.last_intent,
+            "observation": observation,
+            "observation_age_s": round(now - p.last_observation_ts, 1) if p.last_observation_ts else None,
+            "llm_response": llm_response,
+            "llm_latency_ms": llm_latency_ms,
+            "charging_action": p.charging_action,
+            "charging_progress": (
+                min(1.0, (now * 1000 - p.charging_start_ts * 1000) / p.charging_duration_ms)
+                if p.charging_action else 0.0
+            ),
+            "reactive_override": p.reactive_override,
+            # stats don't change during a match — send only on first snapshot
+            "stats": p.stats if obs_changed else None,
+            "position": p.position,
         })
     return {
         "type": "state",
@@ -190,7 +241,6 @@ async def run_game(match_id: str) -> None:
 
     state.phase = "playing"
     tick_n = 0
-    llm_running = False
 
     log.info("Game %s started", match_id)
 
@@ -243,17 +293,14 @@ async def run_game(match_id: str) -> None:
                 })
                 break
 
-            # LLM decisions — one round at a time
-            if tick_n % LLM_CHECK_EVERY == 0 and not llm_running:
+            # LLM decisions — non-blocking; run_decision_round fires per-player tasks
+            # that update state when each resolves. Rounds do NOT serialize.
+            if tick_n % LLM_CHECK_EVERY == 0:
                 async def _llm_round():
-                    nonlocal llm_running
-                    llm_running = True
                     try:
                         await run_decision_round(state)
                     except Exception as e:
                         log.warning("LLM round error: %s", e)
-                    finally:
-                        llm_running = False
                 asyncio.create_task(_llm_round())
 
             if tick_n % BROADCAST_EVERY == 0:
