@@ -138,6 +138,9 @@ async def game_start(req: GameStartRequest) -> dict:
         home_formation=home_form,
         away_formation=away_form,
     )
+    # Stash bench rosters on game state for substitution logic
+    state.home_bench = home_bench
+    state.away_bench = away_bench
     games[match_id] = state
 
     # Start game loop as background task

@@ -29,6 +29,9 @@ class BallState:
     carrier_pickup_ts: float = 0.0   # wall-clock time when current carrier picked up
     ignore_ms: float = 0.0        # grace period after kick
     last_kicker_id: int | None = None
+    # ── Shot outcome telemetry (set by llm_agent when a shot fires; consumed by physics) ──
+    shot_outcome: str | None = None     # "goal" | "saved" | "off" | "post" | "blocked"
+    shot_player_name: str | None = None
 
 
 @dataclass
@@ -52,6 +55,12 @@ class PlayerState:
     pos: list[float] = field(default_factory=lambda: [0.0, 0.0])
     target: list[float] = field(default_factory=lambda: [0.0, 0.0])
     base_pos: list[float] = field(default_factory=lambda: [0.0, 0.0])
+    # Max distance from base_pos this player is allowed to roam (formation discipline)
+    deviation_limit: float = 25.0
+
+    # ── Real-world probability profile (derived from FIFA stats today;
+    #    will be replaced with scraped FBref/Transfermarkt data later) ──
+    stats_real: dict = field(default_factory=dict)
 
     has_ball: bool = False
     action: str = "idle"
@@ -78,6 +87,22 @@ class PlayerState:
     # ── Reactive override: used by physics rules layer, cleared each tick ──
     reactive_override: str | None = None     # "intercept" | "dodge" | "close_down"
 
+    # Last time we ran a dribble-vs-defender challenge for this carrier
+    last_dribble_check_ts: float = 0.0
+
+    # Cooldown after receiving an auto-pass — auto-pass rule won't fire on this
+    # player until this timestamp passes, so receivers get to actually do something.
+    no_auto_pass_until: float = 0.0
+
+    # Stamina (0-100). Drops while running, recovers while still.
+    # < 50 reduces max speed; < 25 hurts decisively.
+    stamina: float = 100.0
+
+    # Disciplinary state
+    yellow_cards: int = 0
+    red_card: bool = False
+    fouls: int = 0
+
     # Celebration (set after goal, cleared on kickoff)
     celebration_action: str | None = None   # "run_to_corner", "slide", etc.
     celebration_shout: str | None = None
@@ -99,6 +124,35 @@ class GameState:
     speed_mult: float = 6.0
 
     recent_events: list[RecentEvent] = field(default_factory=list)
+
+    # Stoppage time accumulated during each half (in seconds)
+    stoppage_first_half: float = 0.0   # added by goals/fouls/subs in 1st half
+    stoppage_second_half: float = 0.0
+    is_second_half: bool = False
+
+    # Substitutes: bench players (raw dict from DB), and how many subs each team made (max 3)
+    home_bench: list[dict] = field(default_factory=list)
+    away_bench: list[dict] = field(default_factory=list)
+    home_subs_used: int = 0
+    away_subs_used: int = 0
+    last_sub_check_minute: int = 0
+
+    # Restart pause (set-piece taking time)
+    restart_until_ts: float = 0.0
+    restart_kind: str | None = None   # "corner" | "throwin" | "goalkick" | "freekick"
+
+    # Offside event (for frontend to draw the offside line briefly)
+    last_offside: dict | None = None
+
+    # Live match stats — incremented by physics layer
+    home_shots: int = 0
+    away_shots: int = 0
+    home_corners: int = 0
+    away_corners: int = 0
+    home_fouls: int = 0
+    away_fouls: int = 0
+    home_pass_count: int = 0   # for possession% rough calculation
+    away_pass_count: int = 0
 
     def add_event(self, text: str) -> None:
         """Record a short-term event for LLM context (trimmed to last 20)."""

@@ -23,7 +23,10 @@
     button.primary { background:var(--accent); border-color:var(--accent); color:#07101a; font-weight:600; }
     button:disabled { opacity:0.5; cursor:not-allowed; }
 
-    .scoreboard { top:56px; left:50%; transform:translateX(-50%); background:var(--panel); border:1px solid #30363d; border-radius:10px; padding:12px 20px; display:flex; gap:18px; align-items:center; backdrop-filter:blur(8px); }
+    .scoreboard { top:56px; left:12px; background:var(--panel); border:1px solid #30363d; border-radius:10px; padding:8px 14px; display:flex; gap:14px; align-items:center; backdrop-filter:blur(8px); }
+    .scoreboard .score { font-size:22px; }
+    .scoreboard .clock { font-size:10px; }
+    .scoreboard .team { font-size:13px; }
     .team { display:flex; align-items:center; gap:8px; font-weight:600; font-size:15px; }
     .swatch { width:14px; height:14px; border-radius:3px; border:1px solid rgba(255,255,255,.3); }
     .score { font-family:"SF Mono",Consolas,monospace; font-size:30px; font-weight:700; letter-spacing:2px; }
@@ -45,10 +48,230 @@
     .timeline input[type=range] { flex:1; }
     .t-label { font-family:monospace; color:#ddd; font-size:12px; min-width:90px; text-align:right; }
 
-    .banner { top:40%; left:50%; transform:translate(-50%,-50%); padding:20px 40px; background:rgba(0,0,0,0.82); border:2px solid var(--accent); border-radius:14px; font-size:44px; font-weight:800; color:#ffd43b; opacity:0; transition:opacity .3s, transform .3s; text-shadow:0 4px 10px rgba(0,0,0,.8); pointer-events:none; }
+    .banner { top:40%; left:50%; transform:translate(-50%,-50%); padding:18px 36px; background:rgba(0,0,0,0.82); border:2px solid var(--accent); border-radius:14px; font-size:34px; font-weight:800; color:#ffd43b; opacity:0; transition:opacity .3s, transform .3s; text-shadow:0 4px 10px rgba(0,0,0,.8); pointer-events:none; max-width:75vw; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .banner.show { opacity:1; transform:translate(-50%,-50%) scale(1.1); }
 
-    .cam-hint { top:110px; right:12px; background:var(--panel); border:1px solid #30363d; padding:6px 10px; border-radius:6px; font-size:11px; color:var(--muted); pointer-events:auto; }
+    /* ── Minimap / radar overlay ── */
+    #minimap {
+      position: fixed; top: 56px; right: 12px;
+      width: 220px; height: 150px;
+      background: rgba(13, 17, 23, 0.78);
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      backdrop-filter: blur(6px);
+      pointer-events: none;
+      z-index: 25;
+      box-shadow: 0 4px 18px rgba(0,0,0,0.4);
+    }
+    #minimap.hidden { display: none; }
+
+    /* ── Match summary card — shown when 90' finishes ── */
+    #match-summary {
+      position: fixed; inset: 0; z-index: 65;
+      background: linear-gradient(135deg, rgba(7,16,26,0.96) 0%, rgba(20,30,55,0.96) 100%);
+      display: flex; align-items: center; justify-content: center;
+      padding: 32px;
+      pointer-events: auto;
+      opacity: 0;
+      transition: opacity 0.6s ease-in-out;
+    }
+    #match-summary.show { opacity: 1; }
+    #match-summary.hidden { display: none; }
+    .summary-card {
+      max-width: 720px; width: 100%;
+      background: rgba(13,17,23,0.92);
+      border: 1px solid #30363d;
+      border-radius: 16px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.7);
+      padding: 36px 40px;
+      color: #e6edf3;
+    }
+    .summary-title {
+      font-size: 13px; color: #8b949e;
+      letter-spacing: 4px; text-align: center;
+      text-transform: uppercase;
+      margin-bottom: 4px;
+    }
+    .summary-score-row {
+      display: flex; align-items: center; justify-content: center;
+      gap: 30px;
+      margin: 8px 0 24px;
+    }
+    .summary-team {
+      flex: 1; display: flex; flex-direction: column; align-items: center; gap: 8px;
+    }
+    .summary-team-badge {
+      width: 60px; height: 60px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 18px; font-weight: 800;
+      border: 2px solid rgba(255,255,255,0.6);
+    }
+    .summary-team-name {
+      font-size: 18px; font-weight: 700;
+    }
+    .summary-final-score {
+      font-size: 64px; font-weight: 900; font-family: "SF Mono", monospace;
+      color: #ffd43b;
+      letter-spacing: 6px;
+      text-shadow: 0 0 20px rgba(255,212,59,0.4);
+    }
+    .summary-stats {
+      display: grid; grid-template-columns: 1fr auto 1fr;
+      gap: 8px 18px;
+      padding: 16px 0;
+      border-top: 1px solid #30363d;
+      border-bottom: 1px solid #30363d;
+      font-size: 14px;
+    }
+    .summary-stats .label {
+      grid-column: 2; text-align: center;
+      color: #8b949e; text-transform: uppercase;
+      letter-spacing: 2px; font-size: 10px;
+    }
+    .summary-stats .l-val { text-align: right; font-family: "SF Mono", monospace; font-weight: 600; }
+    .summary-stats .r-val { text-align: left; font-family: "SF Mono", monospace; font-weight: 600; }
+    .summary-mvp {
+      margin-top: 18px;
+      text-align: center;
+      padding: 14px; background: rgba(255,212,59,0.08);
+      border: 1px solid rgba(255,212,59,0.3);
+      border-radius: 10px;
+    }
+    .summary-mvp-label {
+      font-size: 11px; color: #ffd43b; letter-spacing: 3px;
+      text-transform: uppercase; margin-bottom: 6px;
+    }
+    .summary-mvp-name {
+      font-size: 22px; font-weight: 800; color: #ffffff;
+    }
+    .summary-actions {
+      margin-top: 24px; display: flex; justify-content: center; gap: 10px;
+    }
+    .summary-actions button {
+      padding: 8px 20px; font-size: 13px; cursor: pointer;
+      background: var(--accent); color: #07101a;
+      border: none; border-radius: 6px; font-weight: 600;
+    }
+    .summary-actions button.secondary {
+      background: rgba(50,55,65,0.9); color: var(--ink);
+    }
+
+    /* ── Pre-match VS intro — fullscreen team-vs-team title ── */
+    #match-intro {
+      position: fixed; inset: 0; z-index: 60;
+      background: linear-gradient(135deg, rgba(7,16,26,0.95) 0%, rgba(20,30,55,0.95) 100%);
+      display: flex; align-items: center; justify-content: center;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.4s ease-in-out;
+    }
+    #match-intro.show { opacity: 1; }
+    .intro-row {
+      display: flex; align-items: center; gap: 60px;
+      max-width: 90vw;
+    }
+    .intro-team {
+      display: flex; flex-direction: column; align-items: center; gap: 14px;
+      opacity: 0;
+      transform: translateX(0);
+      transition: opacity 0.5s 0.2s, transform 0.7s cubic-bezier(.2,1.4,.5,1) 0.2s;
+    }
+    .intro-team-home {
+      transform: translateX(-80px);
+    }
+    .intro-team-away {
+      transform: translateX(80px);
+    }
+    #match-intro.show .intro-team {
+      opacity: 1;
+      transform: translateX(0);
+    }
+    .intro-badge {
+      width: 110px; height: 110px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 30px; font-weight: 900;
+      color: #ffffff;
+      box-shadow: 0 8px 32px rgba(0,0,0,0.5), inset 0 -4px 0 rgba(0,0,0,0.25);
+      border: 3px solid rgba(255,255,255,0.7);
+    }
+    .intro-name {
+      font-size: 36px; font-weight: 800;
+      color: #ffd43b;
+      text-shadow: 0 4px 14px rgba(0,0,0,0.7);
+      letter-spacing: 2px;
+    }
+    .intro-vs {
+      font-size: 90px; font-weight: 900;
+      color: #ffffff;
+      text-shadow: 0 0 30px rgba(255,212,59,0.7), 0 8px 24px rgba(0,0,0,0.7);
+      opacity: 0;
+      transform: scale(0.5);
+      transition: opacity 0.5s 0.6s, transform 0.7s cubic-bezier(.2,1.6,.5,1) 0.6s;
+      letter-spacing: 4px;
+      font-style: italic;
+    }
+    #match-intro.show .intro-vs {
+      opacity: 1; transform: scale(1);
+    }
+    .intro-stadium {
+      position: absolute; bottom: 18%; left: 50%; transform: translateX(-50%);
+      color: #8b949e; font-size: 14px;
+      letter-spacing: 6px;
+      text-transform: uppercase;
+      opacity: 0;
+      transition: opacity 0.5s 1.2s;
+    }
+    #match-intro.show .intro-stadium { opacity: 1; }
+
+    /* ── Goal flash overlay — full screen white pulse on goals ── */
+    #goal-flash {
+      position: fixed; inset: 0; pointer-events: none; z-index: 50;
+      background: radial-gradient(ellipse at center, rgba(255,255,255,0.55) 0%, rgba(255,212,59,0.30) 35%, rgba(0,0,0,0) 75%);
+      opacity: 0;
+      mix-blend-mode: screen;
+      transition: opacity 0.18s ease-out;
+    }
+    #goal-flash.flash { opacity: 1; }
+
+    /* ── Goal title burst — huge text overlay during celebration ── */
+    #goal-title {
+      position: fixed; top: 28%; left: 50%; transform: translate(-50%, -50%) scale(0.7);
+      pointer-events: none; z-index: 51;
+      font-family: -apple-system, "PingFang SC", system-ui, sans-serif;
+      font-weight: 900;
+      color: #ffd43b;
+      text-shadow:
+        0 0 20px rgba(255,212,59,0.85),
+        0 0 60px rgba(255,212,59,0.5),
+        0 6px 22px rgba(0,0,0,0.85);
+      opacity: 0;
+      transition: opacity 0.4s, transform 0.5s cubic-bezier(.2,1.6,.6,1);
+      letter-spacing: 4px;
+      text-align: center;
+    }
+    #goal-title.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1.0);
+    }
+    #goal-title .word-goal {
+      display: block;
+      font-size: 120px;
+      line-height: 1.0;
+      animation: goal-pulse 0.6s ease-in-out infinite alternate;
+    }
+    #goal-title .word-name {
+      display: block;
+      font-size: 42px;
+      color: #ffffff;
+      margin-top: 8px;
+      text-shadow: 0 4px 18px rgba(0,0,0,0.85);
+    }
+    @keyframes goal-pulse {
+      from { transform: scale(1.0); }
+      to   { transform: scale(1.08); }
+    }
+
+    .cam-hint { bottom:60px; left:12px; background:var(--panel); border:1px solid #30363d; padding:6px 10px; border-radius:6px; font-size:11px; color:var(--muted); pointer-events:auto; }
     .cam-hint kbd { background:#30363d; border-radius:3px; padding:1px 4px; font-family:monospace; }
 
     @media (max-width: 820px) {
@@ -335,6 +558,58 @@
 <body>
   <div id="stage"><canvas id="c"></canvas></div>
   <canvas id="c-lite"></canvas>
+  <canvas id="minimap" width="220" height="150"></canvas>
+  <div id="goal-flash"></div>
+  <div id="goal-title"><span class="word-goal">GOAL!</span><span class="word-name"></span></div>
+
+  <!-- Full-time summary card -->
+  <div id="match-summary" class="hidden">
+    <div class="summary-card">
+      <div class="summary-title">全场结束 · Full Time</div>
+      <div class="summary-score-row">
+        <div class="summary-team">
+          <div class="summary-team-badge" id="sum-home-badge">?</div>
+          <div class="summary-team-name" id="sum-home-name">主队</div>
+        </div>
+        <div class="summary-final-score" id="sum-final-score">0 - 0</div>
+        <div class="summary-team">
+          <div class="summary-team-badge" id="sum-away-badge">?</div>
+          <div class="summary-team-name" id="sum-away-name">客队</div>
+        </div>
+      </div>
+      <div class="summary-stats">
+        <div class="l-val" id="sum-shots-l">0</div><div class="label">射门</div><div class="r-val" id="sum-shots-r">0</div>
+        <div class="l-val" id="sum-corners-l">0</div><div class="label">角球</div><div class="r-val" id="sum-corners-r">0</div>
+        <div class="l-val" id="sum-fouls-l">0</div><div class="label">犯规</div><div class="r-val" id="sum-fouls-r">0</div>
+        <div class="l-val" id="sum-poss-l">50%</div><div class="label">控球率</div><div class="r-val" id="sum-poss-r">50%</div>
+      </div>
+      <div class="summary-mvp">
+        <div class="summary-mvp-label">⭐ Man of the Match</div>
+        <div class="summary-mvp-name" id="sum-mvp">—</div>
+      </div>
+      <div class="summary-actions">
+        <button id="sum-replay-btn">▶ 看回放</button>
+        <button id="sum-reel-btn">✦ 精彩集锦</button>
+        <button class="secondary" id="sum-close-btn">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pre-match VS. intro overlay -->
+  <div id="match-intro">
+    <div class="intro-row">
+      <div class="intro-team intro-team-home">
+        <div class="intro-badge" id="intro-home-badge">?</div>
+        <div class="intro-name" id="intro-home-name">主队</div>
+      </div>
+      <div class="intro-vs">VS</div>
+      <div class="intro-team intro-team-away">
+        <div class="intro-badge" id="intro-away-badge">?</div>
+        <div class="intro-name" id="intro-away-name">客队</div>
+      </div>
+    </div>
+    <div class="intro-stadium">Ren—lab Stadium · Live</div>
+  </div>
   <div id="thoughts-container" style="position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:5;"></div>
   <div id="ai-badge" class="hud">🤖 LLM 模式</div>
 
@@ -371,7 +646,7 @@
   </div>
 
   <div class="hud cam-hint">
-    机位: <kbd>1</kbd> 转播  <kbd>2</kbd> 高空  <kbd>3</kbd> 跟球 &nbsp;|&nbsp; <kbd>H</kbd> 集锦  <kbd>R</kbd> 回放  <kbd>Esc</kbd> 退出
+    机位: <kbd>1</kbd> 转播 <kbd>2</kbd> 高空 <kbd>3</kbd> 跟球 <kbd>0</kbd> 自由 (拖动+滚轮)  &nbsp;|&nbsp; <kbd>H</kbd> 集锦 <kbd>R</kbd> 回放 <kbd>Esc</kbd> 退出
   </div>
 
   <!-- 球员状态面板 -->
@@ -753,6 +1028,65 @@ function makeStadium() {
     scene.add(bank);
   });
 
+  // ── Big "Ren—lab" stadium sign behind the field ──
+  (function addRenLabSign() {
+    const c = document.createElement('canvas');
+    c.width = 2048; c.height = 512;
+    const ctx = c.getContext('2d');
+    // Bright dark-blue backplate so it stands out vs night sky
+    ctx.fillStyle = '#0d1620';
+    ctx.fillRect(0, 0, c.width, c.height);
+    // Yellow border frame
+    ctx.strokeStyle = '#ffd43b';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(8, 8, c.width - 16, c.height - 16);
+    // Text — bigger, brighter, with halo
+    ctx.fillStyle = '#ffd43b';
+    ctx.font = 'bold 320px -apple-system, "PingFang SC", system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = '#fff3a0';
+    ctx.shadowBlur = 32;
+    ctx.fillText('Ren—lab', c.width / 2, c.height / 2);
+    // Re-stroke for crispness
+    ctx.shadowBlur = 0;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = '#fff8d0';
+    ctx.strokeText('Ren—lab', c.width / 2, c.height / 2);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+
+    // MeshBasicMaterial — fully self-lit, ignores scene lighting (always visible)
+    const signMat = new THREE.MeshBasicMaterial({
+      map: tex,
+      side: THREE.DoubleSide,        // visible from either side
+      toneMapped: false,             // bypass tone-mapping so yellow stays vivid
+    });
+
+    const SIGN_W = 80, SIGN_H = 14;
+
+    // Single sign behind the FAR stand (visible from default broadcast camera).
+    // Don't add a second sign on the near side — it ends up in the foreground
+    // and blocks the field view.
+    // Pulled further back (z=-50 → 65m past midline) so the sign appears
+    // smaller and below the top HUD, fully readable.
+    const SIGN_Z = -(FIELD_H / 2 + 50);
+    const sign1 = new THREE.Mesh(new THREE.PlaneGeometry(SIGN_W, SIGN_H), signMat);
+    sign1.position.set(0, 11, SIGN_Z);
+    sign1.rotation.y = 0;     // front faces +z (toward camera)
+    scene.add(sign1);
+
+    // Support posts for the back sign
+    const postMat = new THREE.MeshBasicMaterial({ color: 0x252b38 });
+    [[-SIGN_W * 0.4, SIGN_Z], [SIGN_W * 0.4, SIGN_Z]].forEach(([x, z]) => {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.8, 18, 0.8), postMat);
+      post.position.set(x, 9, z);
+      scene.add(post);
+    });
+  })();
+
   // 5. Corner flags (on the field)
   const flagColors = ['#FF6B00', '#C60B1E', '#FFD700', '#FFFFFF'];
   [[-1,-1],[-1,1],[1,-1],[1,1]].forEach(([sx, sz], i) => {
@@ -856,39 +1190,220 @@ makeStadium();
 })();
 
 // ───────────────────────── Ball motion trail ─────────────────────────────────
-const TRAIL_LEN = 22;
+// Shorter, brighter, glow-blended ball trail. Multiple parallel offset lines
+// fake stroke width (WebGL ignores linewidth on most platforms).
+const TRAIL_LEN = 14;
 const _trailSlots = Array.from({length: TRAIL_LEN}, () => new THREE.Vector3());
 let _trailW = 0;
-const _trailBuf = new Float32Array(TRAIL_LEN * 3);
-const _trailGeo = new THREE.BufferGeometry();
-_trailGeo.setAttribute('position', new THREE.BufferAttribute(_trailBuf, 3));
-const _trailMat = new THREE.LineBasicMaterial({ color: 0x88ccff, transparent: true, opacity: 0.45, linewidth: 2 });
-const _trailLine = new THREE.Line(_trailGeo, _trailMat);
-_trailLine.frustumCulled = false;
-_trailLine.renderOrder = 1;
-scene.add(_trailLine);
+const _trailLines = [];
+function _makeTrailLine(color, yOffset, opacity) {
+  const buf = new Float32Array(TRAIL_LEN * 3);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.BufferAttribute(buf, 3));
+  const mat = new THREE.LineBasicMaterial({
+    color, transparent: true, opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const line = new THREE.Line(geo, mat);
+  line.frustumCulled = false;
+  line.renderOrder = 5;
+  line.userData.yOffset = yOffset;
+  line.userData.baseOpacity = opacity;
+  scene.add(line);
+  _trailLines.push(line);
+  return line;
+}
+// Inner core (bright yellow) + outer glow (orange)
+_makeTrailLine(0xffd680, 0.00, 0.85);
+_makeTrailLine(0xff8000, 0.05, 0.45);
+_makeTrailLine(0xffffff, -0.05, 0.55);
 
 function updateTrail() {
-  if (!state) { _trailLine.visible = false; return; }
+  if (!state) {
+    for (const ln of _trailLines) ln.visible = false;
+    return;
+  }
   const b = state.ball;
   _trailSlots[_trailW % TRAIL_LEN].copy(b.pos);
   _trailW++;
-  const attr = _trailGeo.attributes.position;
-  for (let i = 0; i < TRAIL_LEN; i++) {
-    const src = _trailSlots[(_trailW - TRAIL_LEN + i + TRAIL_LEN * 2) % TRAIL_LEN];
-    attr.array[i*3]   = src.x;
-    attr.array[i*3+1] = src.y;
-    attr.array[i*3+2] = src.z;
+
+  for (const ln of _trailLines) {
+    const attr = ln.geometry.attributes.position;
+    const yo = ln.userData.yOffset;
+    for (let i = 0; i < TRAIL_LEN; i++) {
+      const src = _trailSlots[(_trailW - TRAIL_LEN + i + TRAIL_LEN * 2) % TRAIL_LEN];
+      attr.array[i*3]   = src.x;
+      attr.array[i*3+1] = src.y + yo;
+      attr.array[i*3+2] = src.z;
+    }
+    attr.needsUpdate = true;
   }
-  attr.needsUpdate = true;
+
   const spd = b.vel.length();
-  _trailLine.visible = !b.carrier && spd > 4;
-  _trailMat.opacity = Math.min(0.6, spd * 0.038);
+  const visible = !b.carrier && spd > 4;
+  for (const ln of _trailLines) {
+    ln.visible = visible;
+    ln.material.opacity = ln.userData.baseOpacity * Math.min(1.0, spd * 0.05);
+  }
 }
 
 // ───────────────────────── Ball point-light (glow when flying) ───────────────
 const _ballLight = new THREE.PointLight(0x88ccff, 0, 18, 2);
 scene.add(_ballLight);
+
+// ── Minimap radar (top-right) — top-down 22 dots + ball, updated every frame ──
+const _miniCanvas = document.getElementById('minimap');
+const _miniCtx = _miniCanvas?.getContext('2d');
+let _miniLastUpdate = 0;
+function drawMinimap() {
+  if (!_miniCtx || !state) return;
+  const now = performance.now();
+  if (now - _miniLastUpdate < 80) return;   // ~12 Hz is plenty for a radar
+  _miniLastUpdate = now;
+  const W = _miniCanvas.width;
+  const H = _miniCanvas.height;
+  const pad = 6;
+  const pitchW = W - pad * 2;
+  const pitchH = H - pad * 2;
+
+  const ctx = _miniCtx;
+  ctx.clearRect(0, 0, W, H);
+
+  // Pitch — striped grass
+  for (let i = 0; i < 8; i++) {
+    ctx.fillStyle = i % 2 === 0 ? '#1a4a23' : '#225e2e';
+    ctx.fillRect(pad + (pitchW / 8) * i, pad, pitchW / 8 + 0.5, pitchH);
+  }
+
+  // Field lines
+  ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(pad, pad, pitchW, pitchH);
+  // halfway
+  ctx.beginPath();
+  ctx.moveTo(pad + pitchW/2, pad);
+  ctx.lineTo(pad + pitchW/2, pad + pitchH);
+  ctx.stroke();
+  // center circle
+  ctx.beginPath();
+  ctx.arc(pad + pitchW/2, pad + pitchH/2, Math.min(pitchW, pitchH) * 0.10, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Project (x,z) world to canvas (x ∈ [-52.5,52.5] → [pad, pad+pitchW])
+  const toX = wx => pad + (wx + 52.5) / 105 * pitchW;
+  const toY = wz => pad + (wz + 34) / 68 * pitchH;
+
+  // Players
+  const drawDot = (p, isHome) => {
+    if (p.red_card) return;
+    ctx.fillStyle = isHome ? '#ff6b35' : '#2f88ff';
+    ctx.beginPath();
+    ctx.arc(toX(p.pos.x), toY(p.pos.z), 3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = p === state.ball.carrier ? '#ffd43b' : 'rgba(0,0,0,0.7)';
+    ctx.lineWidth = p === state.ball.carrier ? 1.6 : 0.5;
+    ctx.stroke();
+  };
+  for (const p of state.homePlayers) drawDot(p, true);
+  for (const p of state.awayPlayers) drawDot(p, false);
+
+  // Ball — bright yellow with halo
+  ctx.fillStyle = 'rgba(255,212,59,0.35)';
+  ctx.beginPath();
+  ctx.arc(toX(state.ball.pos.x), toY(state.ball.pos.z), 5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#fff';
+  ctx.beginPath();
+  ctx.arc(toX(state.ball.pos.x), toY(state.ball.pos.z), 2, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+// ── Carrier sprint trail: short streak behind the ball-carrier when moving fast ──
+// Uses additive blending for a "speed streak" feel without per-frame allocation.
+const SPRINT_TRAIL_LEN = 8;
+const _sprintSlots = Array.from({length: SPRINT_TRAIL_LEN}, () => new THREE.Vector3());
+let _sprintW = 0;
+const _sprintBuf = new Float32Array(SPRINT_TRAIL_LEN * 3);
+const _sprintGeo = new THREE.BufferGeometry();
+_sprintGeo.setAttribute('position', new THREE.BufferAttribute(_sprintBuf, 3));
+const _sprintMat = new THREE.LineBasicMaterial({
+  color: 0xffd43b,
+  transparent: true,
+  opacity: 0.0,
+  blending: THREE.AdditiveBlending,
+  depthWrite: false,
+  toneMapped: false,
+});
+const _sprintLine = new THREE.Line(_sprintGeo, _sprintMat);
+_sprintLine.frustumCulled = false;
+_sprintLine.renderOrder = 4;
+scene.add(_sprintLine);
+
+let _lastCarrierId = null;
+let _lastCarrierPos = new THREE.Vector3();
+function updateSprintTrail() {
+  if (!state || !state.ball.carrier) {
+    _sprintMat.opacity = 0;
+    _sprintLine.visible = false;
+    _lastCarrierId = null;
+    return;
+  }
+  const c = state.ball.carrier;
+  const carrierId = c.data?.id;
+
+  // Reset trail when carrier changes
+  if (carrierId !== _lastCarrierId) {
+    for (let i = 0; i < SPRINT_TRAIL_LEN; i++) _sprintSlots[i].set(c.pos.x, 0.1, c.pos.z);
+    _lastCarrierId = carrierId;
+    _lastCarrierPos.copy(c.pos);
+  }
+
+  // Estimate carrier speed from frame-to-frame delta
+  const dx = c.pos.x - _lastCarrierPos.x;
+  const dz = c.pos.z - _lastCarrierPos.z;
+  // Frame is at 30 FPS so dt ≈ 1/30; velocity ≈ delta * 30
+  const spd = Math.hypot(dx, dz) * 30;
+  _lastCarrierPos.copy(c.pos);
+
+  // Update buffer ring
+  _sprintSlots[_sprintW % SPRINT_TRAIL_LEN].set(c.pos.x, 0.15, c.pos.z);
+  _sprintW++;
+  const attr = _sprintGeo.attributes.position;
+  for (let i = 0; i < SPRINT_TRAIL_LEN; i++) {
+    const src = _sprintSlots[(_sprintW - SPRINT_TRAIL_LEN + i + SPRINT_TRAIL_LEN * 2) % SPRINT_TRAIL_LEN];
+    attr.array[i*3]   = src.x;
+    attr.array[i*3+1] = src.y;
+    attr.array[i*3+2] = src.z;
+  }
+  attr.needsUpdate = true;
+
+  // Visible only while sprinting (>4 m/s)
+  _sprintLine.visible = spd > 4;
+  _sprintMat.opacity = Math.min(0.8, Math.max(0, (spd - 4) * 0.18));
+  // Tint by team
+  _sprintMat.color.setHex(c.team === 'home' ? 0xffd43b : 0x79c0ff);
+}
+
+// ── Carrier-spotlight ring: glowing circle under whoever has the ball ──
+// Makes it instantly obvious who's on the ball without scanning thought bubbles.
+// Bigger inner+outer radii so it's actually readable from broadcast camera.
+const _carrierRingGeo = new THREE.RingGeometry(1.6, 2.4, 48);
+const _carrierRingMat = new THREE.MeshBasicMaterial({
+  color: 0xffd43b,
+  side: THREE.DoubleSide,
+  transparent: true,
+  opacity: 0.85,
+  depthWrite: false,
+  toneMapped: false,
+});
+const _carrierRing = new THREE.Mesh(_carrierRingGeo, _carrierRingMat);
+_carrierRing.rotation.x = -Math.PI / 2;     // lay flat on ground
+_carrierRing.position.y = 0.05;             // just above pitch
+_carrierRing.visible = false;
+_carrierRing.renderOrder = 999;            // draw on top
+scene.add(_carrierRing);
 
 // ───────────────────────── Goal particles ────────────────────────────────────
 const GP_N = 72;
@@ -1021,17 +1536,106 @@ function startHighlightReel() {
   _playReelClip(_reelClips[0]);
 }
 
+// ── Snapshot-based playback (uses _stateRecording) ──
+let _playbackActive = false;
+let _playbackStartReal = 0;     // performance.now() when playback started
+let _playbackStartGameT = 0;    // game-clock t at playback start
+let _playbackEndGameT = Infinity;
+let _playbackSpeed = 1.0;       // multiplier on game clock
+let _playbackCam = 'goal_cam';
+let _onPlaybackEnd = null;
+
+function _findSnapAt(t) {
+  // Find the snapshot whose .t is closest to (and not greater than) t.
+  // Linear scan is fine for our 30k-snapshot ceiling.
+  if (!_stateRecording.length) return null;
+  let lo = 0, hi = _stateRecording.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (_stateRecording[mid].t <= t) lo = mid;
+    else hi = mid - 1;
+  }
+  return _stateRecording[lo];
+}
+
+function _applySnap(snap) {
+  if (!state || !snap) return;
+  state.clock = snap.t;
+  state.homeScore = snap.score[0];
+  state.awayScore = snap.score[1];
+  // Ball
+  state.ball.pos.set(snap.ball[0], snap.ball[1], snap.ball[2]);
+  state.ball.carrier = snap.ball_carrier ? _playerById(snap.ball_carrier) : null;
+  // Players — set position directly (skip server-driven LLM logic during playback)
+  const all = [...state.homePlayers, ...state.awayPlayers];
+  for (const [pid, x, z, action] of snap.players) {
+    const p = all.find(q => q.data?.id === pid);
+    if (p) {
+      p.pos.x = x; p.pos.z = z; p.pos.y = 0;
+      p.target.set(x, 0, z);
+      p.action = action;
+    }
+  }
+}
+
+function _startPlayback(startT, endT, cam = 'goal_cam', speed = 1.0, label = '', onEnd = null) {
+  if (!_stateRecording.length) {
+    showReelLabel('暂无录像数据', 2200);
+    return false;
+  }
+  _playbackActive = true;
+  _playbackStartReal = performance.now();
+  _playbackStartGameT = startT;
+  _playbackEndGameT = endT;
+  _playbackSpeed = speed;
+  _playbackCam = cam;
+  _onPlaybackEnd = onEnd;
+  state.cameraMode = cam;
+  state.playing = false;  // pause the live tick's progression
+  if (label) showReelLabel(label, 2500);
+  // Apply first frame immediately
+  _applySnap(_findSnapAt(startT));
+  return true;
+}
+
+function _tickPlayback() {
+  if (!_playbackActive) return;
+  const elapsedReal = (performance.now() - _playbackStartReal) / 1000.0;
+  const t = _playbackStartGameT + elapsedReal * _playbackSpeed;
+  if (t >= _playbackEndGameT) {
+    const cb = _onPlaybackEnd;
+    _playbackActive = false;
+    _onPlaybackEnd = null;
+    if (cb) cb();
+    return;
+  }
+  _applySnap(_findSnapAt(t));
+}
+
 function _playReelClip(clip) {
-  softJumpToTime(clip.startT);
   state.cameraMode = clip.cam;
-  state.speed      = 1;
-  state.playing    = true;
-  showReelLabel(clip.label, clip.endT - clip.startT > 6 ? 3500 : 2200);
   document.getElementById('clip-idx').textContent = `${_reelIdx + 1} / ${_reelClips.length}`;
+  _startPlayback(
+    clip.startT,
+    clip.endT,
+    clip.cam,
+    1.0,
+    clip.label,
+    () => {
+      _reelIdx++;
+      if (_reelIdx < _reelClips.length) {
+        _playReelClip(_reelClips[_reelIdx]);
+      } else {
+        exitReel();
+        showReelLabel('精彩集锦  ·  播放完毕', 3000);
+      }
+    },
+  );
 }
 
 function exitReel() {
   _reelActive = false;
+  _playbackActive = false;
   document.getElementById('reel-nav').classList.remove('show');
   document.getElementById('mode-badge').classList.remove('show');
   hideReelLabel();
@@ -1039,28 +1643,22 @@ function exitReel() {
 }
 
 function checkReelProgress() {
-  if (!_reelActive || !state) return;
-  const clip = _reelClips[_reelIdx];
-  if (!clip || state.clock < clip.endT) return;
-  _reelIdx++;
-  if (_reelIdx < _reelClips.length) {
-    _playReelClip(_reelClips[_reelIdx]);
-  } else {
-    exitReel();
-    showReelLabel('精彩集锦  ·  播放完毕', 3000);
-  }
+  // Now driven by _tickPlayback; nothing to do here in WS-driven mode.
 }
 
 function startReplay() {
-  if (!state?.result) return;
+  if (!state?.result || !_stateRecording.length) {
+    showReelLabel('暂无录像数据', 2200);
+    return;
+  }
   exitReel();
-  softJumpToTime(0);
-  state.cameraMode = 'broadcast';
-  state.speed      = 1;
-  state.playing    = true;
-  document.getElementById('mode-badge').textContent = '回放模式';
+  document.getElementById('mode-badge').textContent = '完整回放 (4×)';
   document.getElementById('mode-badge').classList.add('show');
-  showReelLabel('▶  回放开始', 2000);
+  const lastT = _stateRecording[_stateRecording.length - 1].t;
+  _startPlayback(0, lastT, 'broadcast', 4.0, '▶ 完整回放 4×', () => {
+    document.getElementById('mode-badge').classList.remove('show');
+    showReelLabel('回放结束', 2000);
+  });
 }
 
 // ───────────────────────── Team kits (real colours) ─────────────────────────
@@ -1070,10 +1668,57 @@ const KIT_PRESETS = {
   BRA: { shirt: '#FEDF00', shorts: '#002776', socks: '#FFFFFF', trim: '#009C3B' },
   GER: { shirt: '#FFFFFF', shorts: '#000000', socks: '#FFFFFF', trim: '#DD0000' },
   ARG: { shirt: '#75AADB', shorts: '#000000', socks: '#FFFFFF', trim: '#FFFFFF' },
+  FRA: { shirt: '#0055A4', shorts: '#FFFFFF', socks: '#CE1124', trim: '#FFFFFF' },
+  ENG: { shirt: '#FFFFFF', shorts: '#0055A4', socks: '#FFFFFF', trim: '#CE1124' },
+  POR: { shirt: '#006600', shorts: '#FF0000', socks: '#006600', trim: '#FFFFFF' },
+  CRO: { shirt: '#FF0000', shorts: '#FFFFFF', socks: '#0055A4', trim: '#FFFFFF' },  // checker red
+};
+// Away kits — used when home & away kits are too similar in hue.
+const AWAY_KITS = {
+  NED: { shirt: '#0055A4', shorts: '#FFFFFF', socks: '#0055A4', trim: '#FF6B00' },
+  ESP: { shirt: '#0A1F3E', shorts: '#FFFFFF', socks: '#0A1F3E', trim: '#FFC400' },
+  BRA: { shirt: '#0055A4', shorts: '#002776', socks: '#FFFFFF', trim: '#FEDF00' },
+  GER: { shirt: '#000000', shorts: '#FFFFFF', socks: '#000000', trim: '#FFFFFF' },
+  ARG: { shirt: '#FFFFFF', shorts: '#000000', socks: '#FFFFFF', trim: '#75AADB' },
+  FRA: { shirt: '#FFFFFF', shorts: '#0055A4', socks: '#FFFFFF', trim: '#CE1124' },
+  ENG: { shirt: '#CE1124', shorts: '#FFFFFF', socks: '#CE1124', trim: '#FFFFFF' },
+  POR: { shirt: '#FFFFFF', shorts: '#000000', socks: '#FFFFFF', trim: '#006600' },
+  CRO: { shirt: '#0055A4', shorts: '#FFFFFF', socks: '#0055A4', trim: '#FF0000' },
 };
 const GK_KIT = { shirt: '#2ea043', shorts: '#0d1117', socks: '#2ea043', trim: '#000000' };
-function kitFor(team, isGK = false) {
+
+function _hexToHsl(hex) {
+  const m = hex.replace('#','').match(/.{1,2}/g);
+  if (!m) return [0, 0, 0.5];
+  const r = parseInt(m[0], 16) / 255;
+  const g = parseInt(m[1], 16) / 255;
+  const b = parseInt(m[2], 16) / 255;
+  const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+  const l = (mx + mn) / 2;
+  if (mx === mn) return [0, 0, l];
+  const d = mx - mn;
+  const s = l > 0.5 ? d / (2 - mx - mn) : d / (mx + mn);
+  let h;
+  if (mx === r) h = ((g - b) / d + (g < b ? 6 : 0));
+  else if (mx === g) h = (b - r) / d + 2;
+  else h = (r - g) / d + 4;
+  return [h * 60, s, l];
+}
+
+function _kitClash(homeKit, awayKit) {
+  const [h1, s1, l1] = _hexToHsl(homeKit.shirt);
+  const [h2, s2, l2] = _hexToHsl(awayKit.shirt);
+  // Hue distance (shortest angle)
+  const dh = Math.min(Math.abs(h1 - h2), 360 - Math.abs(h1 - h2));
+  // Lightness distance
+  const dl = Math.abs(l1 - l2);
+  // Clash if hue is close AND lightness is close
+  return dh < 50 && dl < 0.30;
+}
+
+function kitFor(team, isGK = false, awayMode = false) {
   if (isGK) return GK_KIT;
+  if (awayMode && AWAY_KITS[team.country_code]) return AWAY_KITS[team.country_code];
   return KIT_PRESETS[team.country_code] || { shirt: team.primary_color || '#888', shorts: '#222', socks: team.primary_color || '#888', trim: '#fff' };
 }
 
@@ -1514,9 +2159,12 @@ function resetState(result) {
   const root = new THREE.Group();
   scene.add(root);
 
-  const homeKitOutfield = kitFor(result.home_team, false);
+  const homeKitOutfield = kitFor(result.home_team, false, false);
   const homeKitGK = kitFor(result.home_team, true);
-  const awayKitOutfield = kitFor(result.away_team, false);
+  // Detect kit clash; if so, away team wears their away kit
+  const homeKitProbe = kitFor(result.away_team, false, false);
+  const useAway = _kitClash(homeKitOutfield, homeKitProbe);
+  const awayKitOutfield = kitFor(result.away_team, false, useAway);
   const awayKitGK = kitFor(result.away_team, true);
 
   const makePlayer = SIMPLE_RENDER ? makeSimplePlayerMesh : makeGLBPlayerMesh;
@@ -1904,9 +2552,40 @@ function stepPlayers(dt) {
 }
 
 // ───────────────────────── Camera ─────────────────────────
+// Manual orbit state: spherical coords around the field center (or ball)
+// theta = yaw (around y), phi = pitch (from horizontal), r = distance
+const _manualCam = {
+  theta: 0,            // yaw radians
+  phi:   0.55,         // pitch radians (~31°)
+  r:     110,          // distance from look-at
+  lookAt: new THREE.Vector3(0, 0, 0),
+};
+
 function updateCamera(dt) {
   const ballPos = state.ball.pos;
   let target, look, lerpK = 3;
+
+  // ── Camera shake (from goal events etc.) ──
+  // Compute shake offset to apply at end. Decays over time.
+  let shakeX = 0, shakeY = 0, shakeZ = 0;
+  if (state._cameraShakeUntil && state._cameraShakeUntil > performance.now()) {
+    const remain = (state._cameraShakeUntil - performance.now()) / 700;
+    const mag = (state._cameraShakeMag || 1.0) * remain;
+    shakeX = (Math.random() - 0.5) * mag;
+    shakeY = (Math.random() - 0.5) * mag * 0.5;
+    shakeZ = (Math.random() - 0.5) * mag;
+  }
+
+  if (state.cameraMode === 'manual') {
+    // Orbit camera — controlled by mouse drag / wheel
+    const lookT = _manualCam.lookAt;
+    const x = lookT.x + _manualCam.r * Math.cos(_manualCam.phi) * Math.sin(_manualCam.theta);
+    const y = lookT.y + _manualCam.r * Math.sin(_manualCam.phi);
+    const z = lookT.z + _manualCam.r * Math.cos(_manualCam.phi) * Math.cos(_manualCam.theta);
+    camera.position.set(x + shakeX, y + shakeY, z + shakeZ);
+    camera.lookAt(lookT);
+    return;
+  }
 
   if (state.cameraMode === 'broadcast') {
     target = new THREE.Vector3(ballPos.x * 0.35, 45, FIELD_H/2 + 55);
@@ -1938,16 +2617,18 @@ function updateCamera(dt) {
     lerpK  = 2;
 
   } else if (state.cameraMode === 'celebration') {
-    // Slow orbit around the ball — celebration close-up
+    // Orbit close-up around the SCORER (not the ball — ball gets reset to center)
+    const focus = state.celebrationFocus;
+    const fx = focus ? focus.pos.x : ballPos.x;
+    const fz = focus ? focus.pos.z : ballPos.z;
     const elapsed = performance.now() * 0.001;
-    const bx = ballPos.x, bz = ballPos.z;
     target = new THREE.Vector3(
-      bx + Math.cos(elapsed * 0.7) * 9,
-      4.5,
-      bz + Math.sin(elapsed * 0.7) * 9
+      fx + Math.cos(elapsed * 0.8) * 7,
+      3.5,
+      fz + Math.sin(elapsed * 0.8) * 7
     );
-    look   = new THREE.Vector3(bx, 1.5, bz);
-    lerpK  = 2;
+    look   = new THREE.Vector3(fx, 1.4, fz);
+    lerpK  = 3;
 
   } else {
     target = new THREE.Vector3(ballPos.x * 0.35, 45, FIELD_H/2 + 55);
@@ -1957,6 +2638,9 @@ function updateCamera(dt) {
   const k = Math.min(1, dt * lerpK);
   camera.position.lerp(target, k);
   state.camTargetLookAt.lerp(look, k);
+  camera.position.x += shakeX;
+  camera.position.y += shakeY;
+  camera.position.z += shakeZ;
   camera.lookAt(state.camTargetLookAt);
 }
 
@@ -1964,14 +2648,95 @@ function updateCamera(dt) {
 function pushLog(text, cssClass = "") {
   if (_suppressLog) return;
   const log = document.getElementById("log");
-  if (log.firstChild && log.firstChild.style) log.innerHTML = "";
-  const mm = String(Math.floor(state.clock / 60)).padStart(2, "0");
-  const ss = String(Math.floor(state.clock % 60)).padStart(2, "0");
+  // Clear ONLY the initial placeholder (it's a non-.entry div), not real entries.
+  const fc = log.firstChild;
+  if (fc && fc.nodeType === 1 && !fc.classList?.contains('entry')) {
+    log.innerHTML = "";
+  }
+  const mm = String(Math.floor((state?.clock || 0) / 60)).padStart(2, "0");
+  const ss = String(Math.floor((state?.clock || 0) % 60)).padStart(2, "0");
   const el = document.createElement("div");
   el.className = "entry " + cssClass;
   el.innerHTML = `<span class="t">${mm}:${ss}</span>${text}`;
   log.appendChild(el);
+  // Cap history at 200 entries so DOM doesn't grow unbounded
+  while (log.children.length > 200) log.removeChild(log.firstChild);
   log.scrollTop = log.scrollHeight;
+}
+
+function showMatchSummary() {
+  if (!state || !state.result) return;
+  const card = document.getElementById('match-summary');
+  if (!card) return;
+
+  const home = state.result.home_team, away = state.result.away_team;
+  document.getElementById('sum-home-name').textContent = home.name_zh || home.name;
+  document.getElementById('sum-away-name').textContent = away.name_zh || away.name;
+  const hb = document.getElementById('sum-home-badge');
+  const ab = document.getElementById('sum-away-badge');
+  hb.textContent = (home.country_code || '?').slice(0, 3);
+  ab.textContent = (away.country_code || '?').slice(0, 3);
+  hb.style.background = home.primary_color || '#888';
+  ab.style.background = away.primary_color || '#888';
+  document.getElementById('sum-final-score').textContent = `${state.homeScore} - ${state.awayScore}`;
+  document.getElementById('sum-shots-l').textContent = state.shots?.home ?? 0;
+  document.getElementById('sum-shots-r').textContent = state.shots?.away ?? 0;
+  document.getElementById('sum-corners-l').textContent = state.corners?.home ?? 0;
+  document.getElementById('sum-corners-r').textContent = state.corners?.away ?? 0;
+  document.getElementById('sum-fouls-l').textContent = state.fouls?.home ?? 0;
+  document.getElementById('sum-fouls-r').textContent = state.fouls?.away ?? 0;
+
+  const passH = state.passCount?.home || 0;
+  const passA = state.passCount?.away || 0;
+  const tot = passH + passA;
+  const possH = tot > 0 ? Math.round(passH / tot * 100) : 50;
+  document.getElementById('sum-poss-l').textContent = `${possH}%`;
+  document.getElementById('sum-poss-r').textContent = `${100 - possH}%`;
+
+  // MVP: pick top scorer; fallback to highest pass-completer
+  let mvp = null;
+  const goals = (state.result.timeline || []).filter(e => e.type === 'goal');
+  if (goals.length > 0) {
+    // Most goals
+    const counts = {};
+    for (const g of goals) counts[g.player] = (counts[g.player] || 0) + 1;
+    mvp = Object.entries(counts).sort((a, b) => b[1] - a[1])[0][0];
+  }
+  if (!mvp) {
+    // No goals → pick most-active LLM player (most events mentioned)
+    const allPlayers = [...state.homePlayers, ...state.awayPlayers];
+    if (allPlayers.length) mvp = allPlayers[0].data?.name_zh || '—';
+  }
+  document.getElementById('sum-mvp').textContent = mvp || '—';
+
+  card.classList.remove('hidden');
+  setTimeout(() => card.classList.add('show'), 50);
+}
+
+function hideMatchSummary() {
+  const card = document.getElementById('match-summary');
+  if (!card) return;
+  card.classList.remove('show');
+  setTimeout(() => card.classList.add('hidden'), 600);
+}
+
+function showMatchIntro(homeTeam, awayTeam) {
+  const intro = document.getElementById('match-intro');
+  if (!intro) return;
+  const homeName = homeTeam.name_zh || homeTeam.name || '主队';
+  const awayName = awayTeam.name_zh || awayTeam.name || '客队';
+  document.getElementById('intro-home-name').textContent = homeName;
+  document.getElementById('intro-away-name').textContent = awayName;
+
+  const homeBadge = document.getElementById('intro-home-badge');
+  const awayBadge = document.getElementById('intro-away-badge');
+  homeBadge.textContent = (homeTeam.country_code || homeName).slice(0, 3);
+  awayBadge.textContent = (awayTeam.country_code || awayName).slice(0, 3);
+  homeBadge.style.background = homeTeam.primary_color || '#888';
+  awayBadge.style.background = awayTeam.primary_color || '#888';
+
+  intro.classList.add('show');
+  setTimeout(() => intro.classList.remove('show'), 2800);
 }
 
 function showBanner(text) {
@@ -2087,12 +2852,18 @@ function updateHUD() {
   document.getElementById("scrub").value = state.clock;
   document.getElementById("t-label").textContent = `${mm}:${ss} / 90:00`;
   const stats = document.getElementById("stats");
-  const poss = state.possession === 'home' ? '主队' : '客队';
+  // Possession % from pass count (rough but reasonable proxy)
+  const passH = state.passCount?.home || 0;
+  const passA = state.passCount?.away || 0;
+  const tot = passH + passA;
+  const possH = tot > 0 ? Math.round(passH / tot * 100) : 50;
+  const possA = 100 - possH;
+  const fouls = state.fouls || { home: 0, away: 0 };
   stats.innerHTML =
     `<span>射门</span><span class="v">${state.shots.home} - ${state.shots.away}</span><span></span>` +
     `<span>角球</span><span class="v">${state.corners.home} - ${state.corners.away}</span><span></span>` +
-    `<span>xG</span><span class="v">${state.result.meta.home_xG} - ${state.result.meta.away_xG}</span><span></span>` +
-    `<span>控球</span><span class="v">${poss}</span><span></span>`;
+    `<span>犯规</span><span class="v">${fouls.home} - ${fouls.away}</span><span></span>` +
+    `<span>控球率</span><span class="v">${possH}% - ${possA}%</span><span></span>`;
 }
 
 // ───────────────────────── WebSocket game client ─────────────────────────
@@ -2100,14 +2871,58 @@ let gameWS = null;
 let _lastWSState = null;     // most recent state snapshot from server
 let _serverBallTarget = new THREE.Vector3(0, 0.22, 0);
 
+// ── Offside line visualization (vertical dashed yellow line on pitch) ──
+let _offsideLineMesh = null;
+function _showOffsideLine(x) {
+  if (!_offsideLineMesh) {
+    const geom = new THREE.BoxGeometry(0.25, 0.05, 68);  // FIELD_H = 68
+    const mat = new THREE.MeshBasicMaterial({
+      color: 0xffd43b,
+      transparent: true,
+      opacity: 0.55,
+    });
+    _offsideLineMesh = new THREE.Mesh(geom, mat);
+    _offsideLineMesh.position.y = 0.06;
+    scene.add(_offsideLineMesh);
+  }
+  _offsideLineMesh.position.x = x;
+  _offsideLineMesh.visible = true;
+}
+function _hideOffsideLine() {
+  if (_offsideLineMesh) _offsideLineMesh.visible = false;
+}
+
+// ── State recording for replay & highlights ──
+// Stores compact snapshots so we can play back actual player positions later.
+// At 5 Hz × 90 min × ~800 bytes/snapshot ≈ 21 MB total memory — fine for desktop.
+let _stateRecording = [];
+
+function _recordSnapshot(sv) {
+  if (!state || !sv) return;
+  _stateRecording.push({
+    t: state.clock,                            // game seconds (0..5400)
+    ball: [sv.ball.pos[0], sv.ball.pos[1], sv.ball.pos[2]],
+    ball_carrier: sv.ball.carrier_id,
+    score: [...sv.score],
+    players: sv.players.map(p => [p.id, p.pos[0], p.pos[1], p.action || '']),
+  });
+  // Expose for debugging — light overhead
+  window._stateRecording = _stateRecording;
+}
+
 function connectGameWS(matchId) {
   if (gameWS) { gameWS.close(); gameWS = null; }
+  // Reset recording for new match
+  _stateRecording = [];
+  if (state?.result) state.result.timeline = state.result.timeline || [];
+
   const url = `ws://127.0.0.1:8765/ws/game/${matchId}`;
   gameWS = new WebSocket(url);
   gameWS.onmessage = (evt) => {
     const data = JSON.parse(evt.data);
     if (data.type === 'state') {
       _lastWSState = data;
+      _recordSnapshot(data);
     } else if (data.type === 'event') {
       _handleServerEvent(data.event);
     }
@@ -2127,11 +2942,76 @@ function _handleServerEvent(ev) {
       : (state.result.away_team.name_zh || state.result.away_team.name);
     pushLog(`⚽ 进球！${playerName}（${teamLabel}）${ev.score[0]}:${ev.score[1]}`, 'goal');
     showBanner(`⚽ ${playerName}`);
+
+    // ── DRAMATIC GOAL EFFECTS ──
+    // 1) Full-screen flash burst
+    const flash = document.getElementById('goal-flash');
+    if (flash) {
+      flash.classList.add('flash');
+      setTimeout(() => flash.classList.remove('flash'), 350);
+    }
+    // 2) Big "GOAL!" title with scorer name
+    const titleEl = document.getElementById('goal-title');
+    if (titleEl) {
+      titleEl.querySelector('.word-name').textContent = `${playerName} · ${ev.score[0]} - ${ev.score[1]}`;
+      titleEl.classList.add('show');
+      setTimeout(() => titleEl.classList.remove('show'), 3200);
+    }
+    // 3) Camera shake — random offset for ~700ms
+    state._cameraShakeUntil = performance.now() + 700;
+    state._cameraShakeMag = 1.4;
+    // 4) Slow-mo: drop game speed to 1× for 4 seconds, then restore
+    const prevSpeed = state.speed;
+    state.speed = 1;
+    setTimeout(() => { if (state) state.speed = prevSpeed || 6; }, 4000);
+
+    // 5) AUTO INSTANT REPLAY — after celebration ends, replay last 8s from goal_cam
+    // The recording buffer already has the goal sequence. Capture the goal time NOW.
+    const goalT = state.clock;
+    setTimeout(() => {
+      if (!state || _stateRecording.length === 0) return;
+      const startT = Math.max(0, goalT - 8);
+      const endT = goalT + 1;
+      // Show "INSTANT REPLAY" mode badge
+      const badge = document.getElementById('mode-badge');
+      if (badge) {
+        badge.textContent = '🎬 INSTANT REPLAY';
+        badge.classList.add('show');
+      }
+      _startPlayback(startT, endT, 'goal_cam', 0.5, '🎬 即时回放', () => {
+        if (badge) badge.classList.remove('show');
+        // Clean state: ensure live mode resumes
+        state.cameraMode = 'broadcast';
+        state.playing = true;
+      });
+    }, 5500);  // wait for celebration banner + camera celebration to finish
+
+    // Push to timeline so highlights/replay can find it
+    if (!state.result.timeline) state.result.timeline = [];
+    state.result.timeline.push({
+      type: 'goal',
+      t: state.clock,
+      team: ev.team,
+      player: playerName,
+      score: [...ev.score],
+    });
     const scoringPlayers = ev.team === 'home' ? state.homePlayers : state.awayPlayers;
     for (const p of scoringPlayers) { p.celebrating = 4.5; }
+
+    // Lock camera onto the scorer for the celebration sequence
+    const scorer = scoringPlayers.find(
+      p => (p.data?.name_zh === playerName || p.data?.name === playerName)
+    );
+    state.celebrationFocus = scorer || null;
+
     const prevCam = state.cameraMode;
     state.cameraMode = 'celebration';
-    setTimeout(() => { if (state) state.cameraMode = prevCam; }, 4500);
+    setTimeout(() => {
+      if (state) {
+        state.cameraMode = prevCam;
+        state.celebrationFocus = null;
+      }
+    }, 4500);
   } else if (ev.type === 'halftime') {
     pushLog('上半场结束！', '');
     showBanner('半场');
@@ -2143,6 +3023,8 @@ function _handleServerEvent(ev) {
     document.getElementById('btn-play').textContent = '▶';
     document.getElementById('btn-replay').disabled = false;
     document.getElementById('btn-reel').disabled = false;
+    // Show full-time summary card after a short delay so the GOAL/banner can clear
+    setTimeout(() => showMatchSummary(), 1800);
   }
 }
 
@@ -2209,6 +3091,13 @@ function _applyServerState() {
     p.stats = sp.stats || p.stats;
   }
 
+  // ── Offside line visualization ──
+  if (sv.offside_line && sv.offside_line.line_x != null) {
+    _showOffsideLine(sv.offside_line.line_x);
+  } else {
+    _hideOffsideLine();
+  }
+
   state.phase = sv.phase;
 
   // Game stats
@@ -2217,6 +3106,41 @@ function _applyServerState() {
   state.clock     = sv.game_time;
   state.possession = sv.possession;
   state.playing    = sv.phase !== 'finished';
+
+  // Live stats from backend (shots / corners / fouls / pass count)
+  if (sv.stats) {
+    state.shots   = { home: sv.stats.shots[0],   away: sv.stats.shots[1] };
+    state.corners = { home: sv.stats.corners[0], away: sv.stats.corners[1] };
+    state.fouls   = { home: sv.stats.fouls[0],   away: sv.stats.fouls[1] };
+    state.passCount = { home: sv.stats.pass_count[0], away: sv.stats.pass_count[1] };
+  }
+
+  // Recent text events from backend → push new ones into commentary log
+  if (Array.isArray(sv.recent_events)) {
+    if (state._lastEventTs === undefined) state._lastEventTs = 0;
+    for (const ev of sv.recent_events) {
+      if (ev && typeof ev.ts === 'number' && ev.ts > state._lastEventTs) {
+        const text = ev.text || '';
+        let cls = '';
+        if (text.startsWith('⚽')) cls = 'goal';
+        else if (text.startsWith('⚠️') || text.includes('黄牌') || text.includes('红牌')) cls = 'card';
+        pushLog(text, cls);
+        state._lastEventTs = ev.ts;
+
+        // Big banner for set-pieces, fouls, cards, offsides — include player name where available
+        // Most events look like:  "🚩 角球 - 阿根廷"  or  "⚠️ 越位 - 罗本"  or  "🟨 黄牌 - 罗德里戈·德保罗"
+        // The dash-suffix is the actor; pass the full text so banner shows context.
+        if (text.startsWith('🚩')) showBanner(text);
+        else if (text.startsWith('⚪')) showBanner(text);
+        else if (text.startsWith('⚽') && text.includes('球门球')) showBanner(text);
+        else if (text.startsWith('⚠️') && text.includes('越位')) showBanner(text);
+        else if (text.includes('点球！')) showBanner(text);
+        else if (text.startsWith('⚠️') && text.includes('任意球')) showBanner(text);
+        else if (text.includes('🟨')) showBanner(text);
+        else if (text.includes('🟥')) showBanner(text);
+      }
+    }
+  }
 }
 
 function _playerById(id) {
@@ -2230,6 +3154,12 @@ let _bubbleLastUpdate = 0;
 const _bubbleProjTmp = new THREE.Vector3();
 // Pre-allocated reusable vector — avoid per-frame GC pressure on ball spin
 const _ballSpinAxis = new THREE.Vector3();
+
+// Boring rule-generated thoughts — skip these so only LLM tactical thinking shows
+const _BORING_THOUGHTS = new Set([
+  '保持阵型', '备战', '守住球门', '站位', '回位', '保持位置',
+  '向前推进', '保持',
+]);
 
 function updateThoughtBubbles() {
   if (!state) return;
@@ -2247,6 +3177,11 @@ function updateThoughtBubbles() {
       ? (p.celebration_shout || p.thought)
       : p.thought;
     if (!text) continue;
+    // Skip rule-generated boring thoughts unless this player has the ball
+    if (!isCelebrating && !p.has_ball
+        && p.decision_source === '规则' && _BORING_THOUGHTS.has(text.trim())) {
+      continue;
+    }
     _bubbleProjTmp.set(p.pos.x, 3.8, p.pos.z);
     _bubbleProjTmp.project(camera);
     if (_bubbleProjTmp.z > 1 || _bubbleProjTmp.z < -1) continue;
@@ -2701,6 +3636,18 @@ function tick(ts) {
   const dt = Math.min(0.08, (ts - state.lastTs) / 1000);
   state.lastTs = ts;
 
+  // ── Playback mode: drive positions from recorded snapshots, ignore live WS state ──
+  if (_playbackActive) {
+    _tickPlayback();
+    stepPlayers(dt);   // smooth interpolation between snapshots
+    state.ballMesh.position.copy(state.ball.pos);
+    updateCamera(dt);
+    updateHUD();
+    if (LITE_MODE) drawLite2D();
+    else _doRender();
+    return;
+  }
+
   // ── Lite 2D path: skip Three.js entirely ──
   if (LITE_MODE) {
     if (gameWS && gameWS.readyState === WebSocket.OPEN) {
@@ -2712,7 +3659,14 @@ function tick(ts) {
           state.ball.carrier.pos.z
         );
       } else {
+        // If ball jumped > 8m (set-piece restart, foul spot, etc.), teleport
+      // instantly. Smooth lerping over a large distance looks like the ball
+      // is "sliding" through space.
+      if (state.ball.pos.distanceTo(_serverBallTarget) > 8.0) {
+        state.ball.pos.copy(_serverBallTarget);
+      } else {
         state.ball.pos.lerp(_serverBallTarget, 0.28);
+      }
       }
       stepPlayersLite(dt);
       checkReelProgress();
@@ -2749,7 +3703,14 @@ function tick(ts) {
         state.ball.carrier.pos.z
       );
     } else {
-      state.ball.pos.lerp(_serverBallTarget, 0.28);
+      // If ball jumped > 8m (set-piece restart, foul spot, etc.), teleport
+      // instantly. Smooth lerping over a large distance looks like the ball
+      // is "sliding" through space.
+      if (state.ball.pos.distanceTo(_serverBallTarget) > 8.0) {
+        state.ball.pos.copy(_serverBallTarget);
+      } else {
+        state.ball.pos.lerp(_serverBallTarget, 0.28);
+      }
     }
     stepPlayers(dt);
     checkReelProgress();
@@ -2778,6 +3739,23 @@ function tick(ts) {
   _ballLight.intensity = state.ball.carrier ? 0 : Math.min(4.5, _bspd * 0.32);
   _ballLight.color.setHex(_bspd > 12 ? 0xffd080 : 0x88ccff);
 
+  // Carrier ring — show under whoever has the ball, color by team
+  if (state.ball.carrier) {
+    _carrierRing.visible = true;
+    _carrierRing.position.x = state.ball.carrier.pos.x;
+    _carrierRing.position.z = state.ball.carrier.pos.z;
+    // Pulse: scale 1.0 → 1.15 oscillating
+    const pulse = 1.0 + Math.sin(performance.now() * 0.005) * 0.075;
+    _carrierRing.scale.set(pulse, pulse, 1);
+    // Color by team
+    const teamColor = state.ball.carrier.team === 'home' ? 0xffd43b : 0x79c0ff;
+    if (_carrierRingMat.color.getHex() !== teamColor) {
+      _carrierRingMat.color.setHex(teamColor);
+    }
+  } else {
+    _carrierRing.visible = false;
+  }
+
   // Rolling ball spin — axis perpendicular to horizontal velocity, rate = speed / radius
   if (_bspd > 0.3 && !state.ball.carrier) {
     const hSpd = Math.hypot(state.ball.vel.x, state.ball.vel.z);
@@ -2788,6 +3766,7 @@ function tick(ts) {
   }
 
   updateTrail();
+  updateSprintTrail();
   updateGoalParticles(dt);
   updateCelebrationMotion(dt);
   updateCamera(dt);
@@ -2947,6 +3926,9 @@ async function simulate() {
   connectGameWS(result.match_id);
   pushLog('🤖 LLM 球员智能体已启动，22名球员正在思考中…', '');
 
+  // ── Pre-match VS intro animation ──
+  showMatchIntro(result.home_team, result.away_team);
+
   // For each starter: if they have an RPM avatar URL → swap model async.
   // Otherwise fall back to Wikipedia 2D face photo on Soldier.glb head.
   const sides = [
@@ -2975,6 +3957,17 @@ async function simulate() {
 }
 
 document.getElementById("btn-simulate").addEventListener("click", simulate);
+
+// ── Match summary card actions ──
+document.getElementById('sum-replay-btn')?.addEventListener('click', () => {
+  hideMatchSummary();
+  startReplay();
+});
+document.getElementById('sum-reel-btn')?.addEventListener('click', () => {
+  hideMatchSummary();
+  startHighlightReel();
+});
+document.getElementById('sum-close-btn')?.addEventListener('click', () => hideMatchSummary());
 document.getElementById("btn-resim").addEventListener("click", simulate);
 document.getElementById("btn-play").addEventListener("click", () => {
   if (!state) return;
@@ -3024,10 +4017,54 @@ addEventListener('keydown', e => {
   if (e.key === '1') { exitReel(); state.cameraMode = 'broadcast'; }
   else if (e.key === '2') { exitReel(); state.cameraMode = 'high'; }
   else if (e.key === '3') { exitReel(); state.cameraMode = 'follow'; }
+  else if (e.key === '0') { exitReel(); state.cameraMode = 'manual'; }
   else if (e.key === 'h' || e.key === 'H') startHighlightReel();
   else if (e.key === 'r' || e.key === 'R') startReplay();
   else if (e.key === 'Escape') exitReel();
 });
+
+// ── Manual camera: mouse drag to orbit, wheel to zoom ──
+(function setupManualCameraControls() {
+  let dragging = false;
+  let lastX = 0, lastY = 0;
+
+  canvasEl.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;  // left button only
+    dragging = true;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    // Switch to manual mode on drag start
+    if (state) state.cameraMode = 'manual';
+    canvasEl.style.cursor = 'grabbing';
+  });
+
+  window.addEventListener('mousemove', (e) => {
+    if (!dragging || !state) return;
+    const dx = e.clientX - lastX;
+    const dy = e.clientY - lastY;
+    lastX = e.clientX;
+    lastY = e.clientY;
+    // Orbit: drag horizontally → yaw, vertically → pitch
+    _manualCam.theta -= dx * 0.005;
+    _manualCam.phi   = Math.max(0.05, Math.min(Math.PI / 2 - 0.05,
+                                                _manualCam.phi + dy * 0.005));
+  });
+
+  window.addEventListener('mouseup', () => {
+    dragging = false;
+    canvasEl.style.cursor = '';
+  });
+
+  // Wheel zoom (only when in manual mode, otherwise let page scroll work)
+  canvasEl.addEventListener('wheel', (e) => {
+    if (!state || state.cameraMode !== 'manual') return;
+    e.preventDefault();
+    const factor = e.deltaY > 0 ? 1.10 : 0.90;
+    _manualCam.r = Math.max(20, Math.min(280, _manualCam.r * factor));
+  }, { passive: false });
+
+  canvasEl.style.cursor = 'grab';
+})();
 
 // Boot
 loadTeams().catch(err => {

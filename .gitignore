@@ -39,3 +39,4 @@ backend/scripts/output/
 
 # Local API-key documentation (contains live secrets — do NOT commit)
 LLM_API.md
+.claude/scheduled_tasks.lock

@@ -42,6 +42,15 @@ _FORMATIONS: dict[str, list[list[float]]] = {
 }
 _ROLES = ["GK", "CB", "CB", "LB", "RB", "DM", "CM", "CM", "LW", "RW", "FW"]
 
+# How far each role can roam from base_pos (formation discipline).
+# Forwards roam most; CBs least (must hold defensive shape).
+_ROLE_DEVIATION = {
+    "GK":  6.0,
+    "CB": 16.0, "LB": 22.0, "RB": 22.0,
+    "DM": 22.0, "CM": 26.0, "AM": 30.0,
+    "LW": 32.0, "RW": 32.0, "FW": 35.0, "MF": 26.0,
+}
+
 
 def _formation_positions(name: str, is_home: bool) -> list[list[float]]:
     base = _FORMATIONS.get(name, _FORMATIONS["4-3-3"])
@@ -84,10 +93,17 @@ def build_game(
             pos=[float(pos[0]), float(pos[1])],
             target=[float(pos[0]), float(pos[1])],
             base_pos=[float(pos[0]), float(pos[1])],
+            deviation_limit=_ROLE_DEVIATION.get(role, 25.0),
         )
 
     home_ps = [make(p, i, "home", home_pos) for i, p in enumerate(home_players[:11])]
     away_ps = [make(p, i, "away", away_pos) for i, p in enumerate(away_players[:11])]
+
+    # Populate the realistic-probability profile for every player up-front.
+    # Once we have a scraper, this is the only place we'd swap in real data.
+    from .probability import derive_stats_real
+    for ps in home_ps + away_ps:
+        ps.stats_real = derive_stats_real(ps.stats, ps.role)
 
     ball = BallState()
     kickoff_player = next(
@@ -178,6 +194,10 @@ def _state_snapshot(state: GameState) -> dict:
             # stats don't change during a match — send only on first snapshot
             "stats": p.stats if obs_changed else None,
             "position": p.position,
+            "stamina": round(p.stamina, 0),
+            "yellow_cards": p.yellow_cards,
+            "red_card": p.red_card,
+            "fouls": p.fouls,
         })
     return {
         "type": "state",
@@ -192,13 +212,94 @@ def _state_snapshot(state: GameState) -> dict:
             "carrier_id": state.ball.carrier_id,
         },
         "players": players_out,
-        "recent_events": [ev.text for ev in state.recent_events[-6:]],
+        "recent_events": [
+            {"ts": ev.ts, "text": ev.text} for ev in state.recent_events[-12:]
+        ],
+        # Show offside line for ~3s after an offside is called
+        "offside_line": (
+            state.last_offside if state.last_offside
+            and (time.time() - state.last_offside["ts"]) < 3.0
+            else None
+        ),
+        "stats": {
+            "shots":   [state.home_shots, state.away_shots],
+            "corners": [state.home_corners, state.away_corners],
+            "fouls":   [state.home_fouls, state.away_fouls],
+            "pass_count": [state.home_pass_count, state.away_pass_count],
+        },
     }
+
+
+def _maybe_substitute(state: GameState, team: str) -> None:
+    """Swap the most-tired outfield player with a fresh bench player."""
+    bench = state.home_bench if team == "home" else state.away_bench
+    used = state.home_subs_used if team == "home" else state.away_subs_used
+    if not bench or used >= 3:
+        return
+    on_field = state.home_players if team == "home" else state.away_players
+    # Tired candidate: lowest stamina among non-GK, non-red-card players
+    candidates = [p for p in on_field if p.role != "GK" and not p.red_card]
+    if not candidates:
+        return
+    out = min(candidates, key=lambda p: p.stamina)
+    if out.stamina > 60:
+        return  # nobody tired enough — skip
+
+    # Pick bench player with similar role
+    bench_candidates = sorted(bench, key=lambda b: abs(
+        (b.get("overall") or 70) - 70
+    ))
+    if not bench_candidates:
+        return
+    new_data = bench_candidates[0]
+    bench.remove(new_data)
+
+    # Build new PlayerState, take over the slot
+    from .llm_agent import PLAYER_CHANNEL
+    new_p = PlayerState(
+        id=new_data["id"],
+        name=new_data["full_name"],
+        name_zh=new_data.get("name_zh") or new_data["full_name"],
+        team=team,
+        position=new_data.get("position", "MF"),
+        jersey_number=int(new_data.get("jersey_number") or out.jersey_number),
+        stats={k: int(new_data.get(k) or 75) for k in
+               ("pace", "shooting", "passing", "dribbling", "defending", "physical")},
+        role=out.role,
+        pos=list(out.pos),
+        target=list(out.target),
+        base_pos=list(out.base_pos),
+        deviation_limit=out.deviation_limit,
+    )
+    new_p.last_decision_ts = 0.0  # immediately think
+    # Replace in roster list
+    if team == "home":
+        idx = state.home_players.index(out)
+        state.home_players[idx] = new_p
+        state.home_subs_used += 1
+    else:
+        idx = state.away_players.index(out)
+        state.away_players[idx] = new_p
+        state.away_subs_used += 1
+    # Inherit channel
+    if out.id in PLAYER_CHANNEL:
+        PLAYER_CHANNEL[new_p.id] = PLAYER_CHANNEL.pop(out.id)
+    # Add stoppage time for the sub
+    if state.is_second_half:
+        state.stoppage_second_half += 30.0
+    else:
+        state.stoppage_first_half += 30.0
+    state.add_event(f"⇄ 换人：{new_p.name_zh} → {out.name_zh}（体能 {int(out.stamina)}）")
 
 
 async def _handle_goal(state: GameState, match_id: str, goal_ev: dict) -> None:
     """Pause the game, broadcast, fire 22 celebration LLM calls, wait, then restart."""
     state.phase = "celebration"
+    # ── STOPPAGE TIME ── 60s added per goal (in-game)
+    if state.is_second_half:
+        state.stoppage_second_half += 60.0
+    else:
+        state.stoppage_first_half += 60.0
     await manager.broadcast(match_id, {"type": "event", "event": goal_ev})
     # Broadcast the paused state so frontend can start the replay / camera work
     await manager.broadcast(match_id, _state_snapshot(state))
@@ -252,6 +353,18 @@ async def run_game(match_id: str) -> None:
                 # Celebration is driven by _handle_goal; just wait.
                 await asyncio.sleep(TICK_S)
                 continue
+            if state.phase == "restart":
+                # Set-piece pause — players can move but no charges fire.
+                if time.time() >= state.restart_until_ts:
+                    state.phase = "playing"
+                    state.restart_kind = None
+                else:
+                    # Still broadcast state so frontend sees players moving toward set-piece spots
+                    if tick_n % BROADCAST_EVERY == 0:
+                        await manager.broadcast(match_id, _state_snapshot(state))
+                    tick_n += 1
+                    await asyncio.sleep(TICK_S)
+                    continue
             if state.phase not in ("playing", "kickoff"):
                 await asyncio.sleep(TICK_S)
                 continue
@@ -269,25 +382,46 @@ async def run_game(match_id: str) -> None:
                 tick_n += 1
                 continue
 
-            # Halftime
-            if 45 * 60 <= state.game_time < 45 * 60 + TICK_S * state.speed_mult + 1:
+            # ── Substitutions: from minute 60, every 10 min, swap most tired
+            #    outfield player on each team with a bench player, max 3 per team
+            cur_minute = int(state.game_time // 60)
+            if (cur_minute >= 60 and cur_minute > state.last_sub_check_minute
+                    and (cur_minute - state.last_sub_check_minute) >= 10):
+                state.last_sub_check_minute = cur_minute
+                _maybe_substitute(state, "home")
+                _maybe_substitute(state, "away")
+
+            # Halftime — fires once at 45 min + first-half stoppage
+            half_end_at = 45 * 60 + state.stoppage_first_half
+            if (not state.is_second_half
+                    and state.game_time >= half_end_at
+                    and state.game_time < half_end_at + TICK_S * state.speed_mult + 1):
                 state.phase = "halftime"
+                stoppage_min = round(state.stoppage_first_half / 60, 1)
                 await manager.broadcast(match_id, {
                     "type": "event",
-                    "event": {"type": "halftime", "detail": "上半场结束"},
+                    "event": {"type": "halftime",
+                              "detail": f"上半场结束（补时 {stoppage_min} 分钟）"},
                 })
+                state.add_event(f"📋 上半场结束（补时 {stoppage_min} 分钟）")
                 await asyncio.sleep(3.0)
                 _reset_after_goal(state, "away")
+                state.is_second_half = True
+                # Restore stamina partially over halftime break
+                for p in state.all_players:
+                    p.stamina = min(100.0, p.stamina + 30.0)
                 state.phase = "playing"
 
-            # Full time
-            if state.game_time >= 90 * 60:
+            # Full time — fires at 90 + total stoppage
+            full_end_at = 90 * 60 + state.stoppage_first_half + state.stoppage_second_half
+            if state.game_time >= full_end_at:
                 state.phase = "finished"
+                stoppage_min = round((state.stoppage_first_half + state.stoppage_second_half) / 60, 1)
                 await manager.broadcast(match_id, {
                     "type": "event",
                     "event": {
                         "type": "fulltime",
-                        "detail": f"全场结束 {state.score[0]}:{state.score[1]}",
+                        "detail": f"全场结束 {state.score[0]}:{state.score[1]}（补时 {stoppage_min} 分）",
                         "score": list(state.score),
                     },
                 })

@@ -182,15 +182,26 @@ def _upsert_coach(conn, coach: dict, team_id_by_code: dict) -> None:
 
 def seed_all() -> None:
     from ..db import init_db, db
+    from .seed_2022 import TEAMS_2022, COACHES_2022, ALL_TEAMS_2022
     init_db()
     with db() as conn:
         team_id_by_code: dict[str, int] = {}
+        # 2014 WC teams
         for t in TEAMS:
             tid = _upsert_team(conn, t)
             team_id_by_code[t["country_code"]] = tid
         _upsert_players(conn, team_id_by_code["NED"], NED_PLAYERS)
         _upsert_players(conn, team_id_by_code["ESP"], ESP_PLAYERS)
         for c in COACHES:
+            _upsert_coach(conn, c, team_id_by_code)
+
+        # 2022 WC teams (Argentina, France, Brazil, England, Portugal, Croatia)
+        for t in TEAMS_2022:
+            tid = _upsert_team(conn, t)
+            team_id_by_code[t["country_code"]] = tid
+        for code, players in ALL_TEAMS_2022.items():
+            _upsert_players(conn, team_id_by_code[code], players)
+        for c in COACHES_2022:
             _upsert_coach(conn, c, team_id_by_code)
 
 
