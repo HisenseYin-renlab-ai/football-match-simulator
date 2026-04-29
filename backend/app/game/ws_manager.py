@@ -34,5 +34,13 @@ class ConnectionManager:
     def has_connections(self, match_id: str) -> bool:
         return bool(self._conns.get(match_id))
 
+    async def close_all(self, match_id: str, code: int = 4001, reason: str = "match aborted") -> None:
+        conns = self._conns.pop(match_id, [])
+        for ws in conns:
+            try:
+                await ws.close(code=code, reason=reason)
+            except Exception:
+                pass
+
 
 manager = ConnectionManager()

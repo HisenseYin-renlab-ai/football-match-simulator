@@ -9,7 +9,7 @@ from pydantic import BaseModel
 from .db import init_db, db
 from .predict.service import predict_match
 from .predict.lineups import pick_lineup, load_coach_formation
-from .game.engine import build_game, run_game, games
+from .game.engine import build_game, run_game, games, running_tasks, stop_all_games, stop_game
 from .game.ws_manager import manager
 
 app = FastAPI(title="Football Match Simulator", version="0.2.0")
@@ -123,6 +123,10 @@ async def game_start(req: GameStartRequest) -> dict:
     if req.home_team_id == req.away_team_id:
         raise HTTPException(400, "home and away teams must be different")
 
+    # Cancel any in-flight matches before starting a new one so the LLM agents,
+    # physics tick, and WS broadcasters from the previous game stop burning resources.
+    await stop_all_games()
+
     match_id = str(uuid.uuid4())[:8]
 
     with db() as conn:
@@ -143,8 +147,8 @@ async def game_start(req: GameStartRequest) -> dict:
     state.away_bench = away_bench
     games[match_id] = state
 
-    # Start game loop as background task
-    asyncio.create_task(run_game(match_id))
+    # Start game loop as background task; track so we can cancel it later
+    running_tasks[match_id] = asyncio.create_task(run_game(match_id))
 
     def _player_dto(p: dict) -> dict:
         return {
@@ -182,6 +186,12 @@ async def game_start(req: GameStartRequest) -> dict:
         "meta": {"home_xG": 0, "away_xG": 0},
         "timeline": [],
     }
+
+
+@app.post("/game/{match_id}/stop")
+async def game_stop(match_id: str) -> dict:
+    await stop_game(match_id)
+    return {"match_id": match_id, "stopped": True}
 
 
 @app.websocket("/ws/game/{match_id}")

@@ -5,7 +5,7 @@ import logging
 import time
 from .state import GameState, PlayerState, BallState, FIELD_W, FIELD_H, attack_dir
 from .physics import update_physics, check_goal, _reset_after_goal
-from .llm_agent import run_decision_round, run_celebration_round
+from .llm_agent import run_decision_round, run_celebration_round, run_commentary
 from .ws_manager import manager
 
 log = logging.getLogger(__name__)
@@ -14,8 +14,55 @@ TICK_S = 0.10
 BROADCAST_EVERY = 2    # broadcast every N ticks → 5 Hz
 LLM_CHECK_EVERY = 5    # run LLM scheduler every N ticks → every 0.5s
 CELEBRATION_SECONDS = 9.0
+COMMENTARY_OBSERVE_EVERY = 7.0   # wall-clock seconds between idle "observation" lines
+
+
+async def _fire_commentary(match_id: str, state: GameState, kind: str, hint: str | None = None) -> None:
+    """Fire-and-forget: generate one commentary line and broadcast it."""
+    try:
+        text = await run_commentary(state, kind=kind, hint=hint)
+    except Exception as e:
+        log.warning("Commentary fire failed: %s", e)
+        return
+    if not text:
+        return
+    state.last_commentary_ts = time.time()
+    await manager.broadcast(match_id, {
+        "type": "commentary",
+        "text": text,
+        "kind": kind,
+        "game_time": round(state.game_time, 1),
+        "ts": time.time(),
+    })
 
 games: dict[str, GameState] = {}
+running_tasks: dict[str, asyncio.Task] = {}
+
+
+async def stop_game(match_id: str) -> bool:
+    """Cancel a running game loop and clean up its state. Idempotent."""
+    state = games.get(match_id)
+    if state is not None:
+        state.phase = "finished"  # makes the loop exit on its next tick
+    task = running_tasks.pop(match_id, None)
+    if task and not task.done():
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):
+            pass
+    games.pop(match_id, None)
+    try:
+        await manager.close_all(match_id)
+    except Exception:
+        pass
+    return True
+
+
+async def stop_all_games() -> None:
+    """Stop every game currently tracked. Used when a new match starts."""
+    for mid in list(running_tasks.keys()) + list(games.keys()):
+        await stop_game(mid)
 
 _FORMATIONS: dict[str, list[list[float]]] = {
     "4-3-3": [
@@ -206,6 +253,10 @@ def _state_snapshot(state: GameState) -> dict:
         "score": list(state.score),
         "phase": state.phase,
         "possession": state.possession,
+        "is_second_half": state.is_second_half,
+        "stoppage_first_half": round(state.stoppage_first_half, 1),
+        "stoppage_second_half": round(state.stoppage_second_half, 1),
+        "restart_kind": state.restart_kind if state.phase == "restart" else None,
         "ball": {
             "pos": [round(v, 3) for v in state.ball.pos],
             "vel": [round(v, 2) for v in state.ball.vel],
@@ -357,7 +408,9 @@ async def run_game(match_id: str) -> None:
                 # Set-piece pause — players can move but no charges fire.
                 if time.time() >= state.restart_until_ts:
                     state.phase = "playing"
-                    state.restart_kind = None
+                    # NOTE: don't clear restart_kind here — let kick_ball() clear it
+                    # when the taker actually kicks. Otherwise the LLM context loses
+                    # the set-piece hint exactly as the taker is about to decide.
                 else:
                     # Still broadcast state so frontend sees players moving toward set-piece spots
                     if tick_n % BROADCAST_EVERY == 0:
@@ -378,9 +431,35 @@ async def run_game(match_id: str) -> None:
                 state.add_event(
                     f"⚽ {goal_ev.get('player','?')} 进球！{goal_ev['score'][0]}:{goal_ev['score'][1]}"
                 )
+                # Fire goal commentary (won't block the goal-handling pipeline)
+                asyncio.create_task(_fire_commentary(
+                    match_id, state, "goal",
+                    hint=f"{goal_ev.get('player','?')} 进球，{goal_ev['score'][0]}:{goal_ev['score'][1]}"
+                ))
                 await _handle_goal(state, match_id, goal_ev)
                 tick_n += 1
                 continue
+
+            # Periodic observation commentary — every ~7s wall clock when nothing
+            # else has triggered one recently.
+            now_wall = time.time()
+            if (state.phase == "playing"
+                    and now_wall - state.last_commentary_ts > COMMENTARY_OBSERVE_EVERY):
+                state.last_commentary_ts = now_wall  # claim the slot before fire to dedupe
+                asyncio.create_task(_fire_commentary(match_id, state, "observe"))
+
+            # Set-piece commentary — fire once when phase enters restart
+            if state.phase == "restart" and state.restart_kind:
+                last_kind = getattr(state, "_last_announced_kind", None)
+                if last_kind != state.restart_kind:
+                    state._last_announced_kind = state.restart_kind
+                    kind_map = {"corner": "corner", "freekick": "freekick",
+                                "throwin": "throwin", "goalkick": "goalkick"}
+                    asyncio.create_task(_fire_commentary(
+                        match_id, state, kind_map.get(state.restart_kind, "observe"),
+                    ))
+            elif state.phase != "restart":
+                state._last_announced_kind = None
 
             # ── Substitutions: from minute 60, every 10 min, swap most tired
             #    outfield player on each team with a bench player, max 3 per team
@@ -445,7 +524,11 @@ async def run_game(match_id: str) -> None:
             sleep_t = max(0.0, TICK_S - elapsed)
             await asyncio.sleep(sleep_t)
 
+    except asyncio.CancelledError:
+        log.info("Game %s cancelled", match_id)
+        raise
     except Exception as e:
         log.error("Game %s loop error: %s", match_id, e, exc_info=True)
     finally:
         log.info("Game %s finished. Score %s:%s", match_id, state.score[0], state.score[1])
+        running_tasks.pop(match_id, None)

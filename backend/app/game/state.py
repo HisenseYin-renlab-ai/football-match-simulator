@@ -32,6 +32,10 @@ class BallState:
     # ── Shot outcome telemetry (set by llm_agent when a shot fires; consumed by physics) ──
     shot_outcome: str | None = None     # "goal" | "saved" | "off" | "post" | "blocked"
     shot_player_name: str | None = None
+    # ── Intended pass receiver (set by start_kick_charge for passes; cleared on pickup) ──
+    # The reactive layer uses this to send the receiver toward the predicted landing
+    # before the team's nearest auto-intercept fires for someone else.
+    intended_receiver_id: int | None = None
 
 
 @dataclass
@@ -153,6 +157,10 @@ class GameState:
     away_fouls: int = 0
     home_pass_count: int = 0   # for possession% rough calculation
     away_pass_count: int = 0
+
+    # Commentary throttling
+    last_commentary_ts: float = 0.0
+    last_commentary_event_id: int = 0
 
     def add_event(self, text: str) -> None:
         """Record a short-term event for LLM context (trimmed to last 20)."""

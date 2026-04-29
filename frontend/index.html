@@ -33,8 +33,23 @@
     .clock { font-size:11px; color:var(--muted); text-align:center; font-family:monospace; }
     .formation-tag { font-size:11px; opacity:.7; padding:1px 5px; background:rgba(255,255,255,.1); border-radius:3px; margin-left:4px; }
 
-    .commentary-panel { bottom:0; right:0; width:360px; max-width:45vw; height:45vh; background:var(--panel); border-top-left-radius:10px; border:1px solid #30363d; backdrop-filter:blur(8px); display:flex; flex-direction:column; pointer-events:auto; }
-    .commentary-panel h2 { margin:0; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); padding:8px 14px; border-bottom:1px solid #30363d; }
+    .commentary-panel { bottom:0; right:0; width:360px; max-width:45vw; height:45vh; background:var(--panel); border-top-left-radius:10px; border:1px solid #30363d; backdrop-filter:blur(8px); display:flex; flex-direction:column; pointer-events:auto; transition:height .25s; }
+    .commentary-panel.collapsed { height:36px; }
+    .commentary-panel.collapsed .log,
+    .commentary-panel.collapsed .stats,
+    .commentary-panel.collapsed .commentator-subs { display:none; }
+    .commentary-header { display:flex; align-items:center; justify-content:space-between; border-bottom:1px solid #30363d; padding:0 8px 0 14px; }
+    .commentary-panel h2 { margin:0; font-size:12px; text-transform:uppercase; letter-spacing:1px; color:var(--muted); padding:8px 0; }
+    .commentary-collapse-btn { background:none; border:none; color:var(--muted); cursor:pointer; font-size:14px; padding:4px 8px; line-height:1; border-radius:4px; }
+    .commentary-collapse-btn:hover { background:rgba(255,255,255,.08); color:var(--ink); }
+    .commentator-subs { border-bottom:1px solid #30363d; padding:8px 14px; min-height:48px; max-height:90px; overflow-y:auto; background:linear-gradient(180deg, rgba(255,212,59,0.04), transparent); }
+    .commentator-subs .ann { font-size:13px; line-height:1.5; color:#ffd86b; font-weight:500; padding:3px 0; opacity:0; animation:annFadeIn .35s forwards; }
+    .commentator-subs .ann.kind-goal { color:#ff7b72; font-weight:700; font-size:14px; }
+    .commentator-subs .ann.kind-corner,
+    .commentator-subs .ann.kind-freekick,
+    .commentator-subs .ann.kind-throwin,
+    .commentator-subs .ann.kind-goalkick { color:#79c0ff; }
+    @keyframes annFadeIn { from { opacity:0; transform:translateY(-3px); } to { opacity:1; transform:none; } }
     .log { flex:1; overflow-y:auto; padding:8px 14px; font-size:13px; line-height:1.5; }
     .entry { padding:4px 0; border-bottom:1px dashed rgba(255,255,255,.05); }
     .entry .t { color:var(--muted); font-family:monospace; margin-right:6px; }
@@ -671,8 +686,15 @@
     </div>
   </div>
 
-  <div class="hud commentary-panel">
-    <h2>实况解说</h2>
+  <div class="hud commentary-panel" id="commentary-panel">
+    <div class="commentary-header">
+      <h2>实况解说</h2>
+      <div style="display:flex;gap:4px;">
+        <button class="commentary-collapse-btn" id="tts-toggle-btn" title="解说语音开关">🔊</button>
+        <button class="commentary-collapse-btn" id="commentary-collapse-btn" title="收起/展开">▾</button>
+      </div>
+    </div>
+    <div class="commentator-subs" id="commentator-subs"></div>
     <div class="log" id="log"><div style="color:var(--muted);padding:20px 0;text-align:center;">选择球队后点"开始模拟"</div></div>
     <div class="stats" id="stats"></div>
   </div>
@@ -1192,7 +1214,7 @@ makeStadium();
 // ───────────────────────── Ball motion trail ─────────────────────────────────
 // Shorter, brighter, glow-blended ball trail. Multiple parallel offset lines
 // fake stroke width (WebGL ignores linewidth on most platforms).
-const TRAIL_LEN = 14;
+const TRAIL_LEN = 8;
 const _trailSlots = Array.from({length: TRAIL_LEN}, () => new THREE.Vector3());
 let _trailW = 0;
 const _trailLines = [];
@@ -2602,12 +2624,15 @@ function updateCamera(dt) {
     look   = new THREE.Vector3(ballPos.x + dir * 10, 1, ballPos.z);
 
   } else if (state.cameraMode === 'goal_cam') {
-    // Low-angle push toward goal, behind the action — cinematic shot
+    // TV-style behind-the-action shot: closer to the ball, slightly higher,
+    // angled so striker + goal are both in frame. Tracks ball, not just spot.
     const gx  = goalXFor(state.possession);
     const dir = Math.sign(gx - ballPos.x) || 1;
-    target = new THREE.Vector3(ballPos.x - dir * 16, 3.5, ballPos.z + 2.5);
-    look   = new THREE.Vector3(gx, 1.8, ballPos.z * 0.25);
-    lerpK  = 5; // faster for action
+    // Camera 9m behind the ball (was 16 — too far), 5m up, offset to side for depth.
+    target = new THREE.Vector3(ballPos.x - dir * 9, 5, ballPos.z + 4);
+    // Look slightly past the ball toward goal so striker stays mid-frame.
+    look   = new THREE.Vector3(ballPos.x + dir * 4, 1.4, ballPos.z * 0.5);
+    lerpK  = 6; // snappy follow during action
 
   } else if (state.cameraMode === 'tactical') {
     // High bird's-eye of current action zone
@@ -2662,6 +2687,98 @@ function pushLog(text, cssClass = "") {
   // Cap history at 200 entries so DOM doesn't grow unbounded
   while (log.children.length > 200) log.removeChild(log.firstChild);
   log.scrollTop = log.scrollHeight;
+}
+
+// Commentator subtitle stream (separate from event log).
+// Backend pushes one line per moment; frontend keeps a rolling window of 4.
+function pushCommentary(text, kind = 'observe') {
+  const box = document.getElementById('commentator-subs');
+  if (!box || !text) return;
+  const line = document.createElement('div');
+  line.className = `ann kind-${kind}`;
+  const mm = String(Math.floor((state?.clock || 0) / 60)).padStart(2, '0');
+  const ss = String(Math.floor((state?.clock || 0) % 60)).padStart(2, '0');
+  line.innerHTML = `<span style="opacity:.5;font-family:monospace;margin-right:6px;">${mm}:${ss}</span>${text}`;
+  box.appendChild(line);
+  while (box.children.length > 4) box.removeChild(box.firstChild);
+  box.scrollTop = box.scrollHeight;
+  // ── Speak it ──
+  speakCommentary(text, kind);
+}
+
+// ── Voice synthesis (Web Speech API; built into the browser) ──
+let _ttsEnabled = (localStorage.getItem('tts-enabled') ?? '1') === '1';
+let _zhVoice = null;
+function _pickZhVoice() {
+  if (!('speechSynthesis' in window)) return null;
+  const voices = window.speechSynthesis.getVoices();
+  if (!voices.length) return null;
+  // Prefer a Chinese voice; fall back to any zh-* voice.
+  const preferred = ['Tingting', 'Sinji', 'Mei-Jia', 'Ting-Ting', 'Yu-shu',
+                     'Microsoft Yaoyao', 'Microsoft Huihui', 'Google 普通话',
+                     '婷婷', '美佳'];
+  for (const name of preferred) {
+    const v = voices.find(x => x.name.includes(name));
+    if (v) return v;
+  }
+  return voices.find(x => x.lang && x.lang.toLowerCase().startsWith('zh')) || null;
+}
+if ('speechSynthesis' in window) {
+  // Voices populate asynchronously on Chrome
+  _zhVoice = _pickZhVoice();
+  window.speechSynthesis.onvoiceschanged = () => { _zhVoice = _pickZhVoice(); };
+}
+
+function speakCommentary(text, kind = 'observe') {
+  if (!_ttsEnabled || !('speechSynthesis' in window) || !text) return;
+  // Cancel any backlog so we don't pile up — keep commentary fresh with the action.
+  // Goal events should preempt anything currently speaking.
+  if (kind === 'goal') {
+    window.speechSynthesis.cancel();
+  } else if (window.speechSynthesis.speaking || window.speechSynthesis.pending) {
+    // Drop this line to avoid lag; UI subtitle still shows it.
+    return;
+  }
+  const u = new SpeechSynthesisUtterance(text);
+  u.lang = 'zh-CN';
+  if (_zhVoice) u.voice = _zhVoice;
+  // Per-kind tone tuning
+  if (kind === 'goal')         { u.rate = 1.18; u.pitch = 1.25; u.volume = 1.0; }
+  else if (kind === 'corner' || kind === 'freekick' || kind === 'throwin' || kind === 'goalkick') {
+                                  u.rate = 1.05; u.pitch = 1.05; u.volume = 0.95; }
+  else                         { u.rate = 1.10; u.pitch = 1.00; u.volume = 0.90; }
+  try { window.speechSynthesis.speak(u); } catch {}
+}
+
+function setTTSEnabled(on) {
+  _ttsEnabled = !!on;
+  localStorage.setItem('tts-enabled', _ttsEnabled ? '1' : '0');
+  if (!_ttsEnabled && 'speechSynthesis' in window) window.speechSynthesis.cancel();
+  const btn = document.getElementById('tts-toggle-btn');
+  if (btn) btn.textContent = _ttsEnabled ? '🔊' : '🔇';
+}
+
+document.getElementById('commentary-collapse-btn')?.addEventListener('click', () => {
+  const panel = document.getElementById('commentary-panel');
+  const btn = document.getElementById('commentary-collapse-btn');
+  panel.classList.toggle('collapsed');
+  btn.textContent = panel.classList.contains('collapsed') ? '▴' : '▾';
+});
+
+document.getElementById('tts-toggle-btn')?.addEventListener('click', () => {
+  setTTSEnabled(!_ttsEnabled);
+  // Browsers require a user gesture to start audio — nudge with a near-silent test.
+  if (_ttsEnabled && 'speechSynthesis' in window) {
+    const u = new SpeechSynthesisUtterance('解说员开启');
+    u.lang = 'zh-CN'; u.volume = 0.6;
+    if (_zhVoice) u.voice = _zhVoice;
+    try { window.speechSynthesis.speak(u); } catch {}
+  }
+});
+// Sync button text to current state on load
+{
+  const btn = document.getElementById('tts-toggle-btn');
+  if (btn) btn.textContent = _ttsEnabled ? '🔊' : '🔇';
 }
 
 function showMatchSummary() {
@@ -2846,11 +2963,25 @@ function findNextScriptedGoal() {
 
 function updateHUD() {
   document.getElementById("score-display").textContent = `${state.homeScore} - ${state.awayScore}`;
-  const mm = String(Math.floor(state.clock / 60)).padStart(2, "0");
   const ss = String(Math.floor(state.clock % 60)).padStart(2, "0");
-  document.getElementById("clock").textContent = `${mm}:${ss}`;
+  // Football-style clock: 45+X during 1st-half stoppage, 90+X during 2nd-half stoppage.
+  const totalMin = Math.floor(state.clock / 60);
+  let displayClock;
+  if (!state.isSecondHalf && totalMin >= 45) {
+    const extra = totalMin - 45;
+    displayClock = `45+${extra}:${ss}`;
+  } else if (state.isSecondHalf && totalMin >= 90) {
+    const extra = totalMin - 90;
+    displayClock = `90+${extra}:${ss}`;
+  } else {
+    displayClock = `${String(totalMin).padStart(2,'0')}:${ss}`;
+  }
+  document.getElementById("clock").textContent = displayClock;
   document.getElementById("scrub").value = state.clock;
-  document.getElementById("t-label").textContent = `${mm}:${ss} / 90:00`;
+  // The right-hand "/ 90:00" label can show stoppage hint.
+  const stoppageMin = Math.round(((state.stoppage1 || 0) + (state.stoppage2 || 0)) / 60);
+  const denom = stoppageMin > 0 ? `90+${stoppageMin}` : '90:00';
+  document.getElementById("t-label").textContent = `${displayClock} / ${denom}`;
   const stats = document.getElementById("stats");
   // Possession % from pass count (rough but reasonable proxy)
   const passH = state.passCount?.home || 0;
@@ -2925,6 +3056,8 @@ function connectGameWS(matchId) {
       _recordSnapshot(data);
     } else if (data.type === 'event') {
       _handleServerEvent(data.event);
+    } else if (data.type === 'commentary') {
+      pushCommentary(data.text, data.kind);
     }
   };
   gameWS.onerror = () => pushLog('⚠ WebSocket 连接失败', '');
@@ -3106,6 +3239,10 @@ function _applyServerState() {
   state.clock     = sv.game_time;
   state.possession = sv.possession;
   state.playing    = sv.phase !== 'finished';
+  state.isSecondHalf = !!sv.is_second_half;
+  state.stoppage1 = sv.stoppage_first_half || 0;
+  state.stoppage2 = sv.stoppage_second_half || 0;
+  state.restartKind = sv.restart_kind || null;
 
   // Live stats from backend (shots / corners / fouls / pass count)
   if (sv.stats) {
@@ -3250,7 +3387,14 @@ function updateCelebrationMotion(dt) {
 }
 
 // ───────────────────────── Player panel ─────────────────────────
-const _ACTION_ZH = { shoot:'射门', pass:'传球', dribble:'带球', move:'跑位', position:'站位', tackle:'抢断', mark:'盯防', idle:'待机', celebrate:'庆祝', dejected:'沮丧' };
+const _ACTION_ZH = {
+  shoot:'射门', pass:'传球', dribble:'带球',
+  move:'跑位', position:'站位', tackle:'抢断', mark:'盯防',
+  through_pass:'直塞', cross:'传中', long_ball:'长传',
+  shield:'护球', make_run:'前插', press:'逼抢', recover:'退防',
+  chase:'追球', intercept:'拦截', clear:'解围',
+  idle:'待机', celebrate:'庆祝', dejected:'沮丧',
+};
 
 let _ppVisible = false;
 let _ppLastUpdate = 0;
@@ -3886,6 +4030,14 @@ async function simulate() {
   if (home_team_id === away_team_id) { alert("请选择两支不同的球队"); return; }
   document.getElementById("btn-simulate").disabled = true;
   document.getElementById("btn-resim").disabled = true;
+  // Drop any previous match's WS / state so we don't mix old frames into the new game.
+  if (gameWS) { try { gameWS.close(); } catch {} gameWS = null; }
+  _stateRecording = [];
+  _lastWSState = null;
+  exitReel();
+  hideMatchSummary?.();
+  document.getElementById("btn-replay").disabled = true;
+  document.getElementById("btn-reel").disabled = true;
   document.getElementById("log").innerHTML = '<div style="color:var(--muted);padding:20px 0;text-align:center;">正在加载 3D 人物模型…</div>';
   try { await preloadAllPlayerModels(); }
   catch(e) {

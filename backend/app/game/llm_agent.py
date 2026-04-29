@@ -98,13 +98,13 @@ SYSTEM_PROMPT = """你是足球运动员的AI大脑，根据场上态势做战�
 坐标：x∈[-52.5,52.5] 长105m；z∈[-34,34] 宽68m。主队球门x=-52.5，攻x正方向；客队球门x=+52.5，攻x负方向。
 仅返回JSON：{"action":"<行动>","target_pos":[x,z],"target_player":"<名字可选>","thought":"12字内"}
 
-【持球时的动作】（默认首选 pass / dribble，long_ball 是特殊战术不要滥用）
-- pass：短/中传给附近开阔队友（< 22m，target_player 必填）—— 默认首选
+【持球时的动作】（**默认首选 pass / dribble**，绝大多数情况都是短传衔接，不要滥用 long_ball / through_pass / cross）
+- pass：短/中传给附近开阔队友（**理想 6-14m，最多 16m**，target_player 必填）—— **默认首选，至少 70% 的传球应该是 pass**
 - dribble：带球突破（target_pos 是 5-15m 远）
 - shoot：射门（**只在距对方球门 < 20m 且前方无人封堵时才用**；距离 > 22m 几乎不会进，别浪费球权）
-- through_pass：直塞（穿透对方防线给前插队友，有空当时才用）
-- cross：传中（你在边路 + 禁区有队友才用）
-- long_ball：长传转移（**仅在**: 你被高位逼抢且需要破联防 / 全场切换攻势 / 反击空当 / 队友前压无人盯防 才用，30m+ 距离）
+- through_pass：直塞（**仅在**: 你前方有人启动跑动 + 防线背后有空当；目标距离 ≤ 22m）
+- cross：传中（**仅在**: 你在边路靠近底线（|z|>14m 且过半场）+ 禁区里有 2+ 队友；其他情况禁用）
+- long_ball：长传转移（**仅在**: 守门员开球门球 / 任意球远距离转移 / 反击时前压队友无人盯防（≥25m）；普通持球禁用，否则会被强制改成短传）
 - shield：护球（被逼抢时原地慢移，target_pos = 当前位置）
 
 【无球时的动作】
@@ -155,7 +155,7 @@ def _build_context(player: PlayerState, state: GameState) -> str:
     near_mates: list[tuple[float, dict]] = []
     near_opps: list[tuple[float, dict]] = []
     for p in state.all_players:
-        if p.id == player.id:
+        if p.id == player.id or p.red_card:
             continue
         d = math.hypot(p.pos[0] - px, p.pos[1] - pz)
         if d > 38:
@@ -486,6 +486,36 @@ def _fallback(player: PlayerState, state: GameState) -> dict:
         tz = player.pos[1] * 0.85
         return {"action": "dribble", "target_pos": [round(tx, 1), round(tz, 1)], "thought": "向前推进"}
 
+    # ── Support-runner: when our side has the ball and I'm a nearby outfield
+    #    teammate, drift into the carrier's 8–10m short-pass radius so the
+    #    carrier actually has a short option (rather than only 18m+ targets).
+    if (state.possession == player.team
+            and state.ball.carrier_id is not None
+            and player.role != "GK"):
+        carrier = state.player_by_id(state.ball.carrier_id)
+        if carrier is not None and carrier.id != player.id:
+            d_to_carrier = math.hypot(
+                carrier.pos[0] - player.pos[0],
+                carrier.pos[1] - player.pos[1],
+            )
+            # Only the 2–3 nearest non-GK teammates should fold in close;
+            # otherwise everyone collapses into a knot. Threshold: <18m start
+            # already qualifies as "in support range".
+            if 4.0 < d_to_carrier < 18.0:
+                # Aim for an 8–10m support spot offset to the player's natural side.
+                offset_z = 4.5 if player.pos[1] >= carrier.pos[1] else -4.5
+                # Forward / lateral mix based on role: forwards push ahead,
+                # midfielders go beside, defenders drop slightly behind.
+                dir_x = 1 if player.team == "home" else -1
+                role_fwd = {"FW": 6.0, "LW": 5.0, "RW": 5.0, "AM": 4.0,
+                            "CM": 1.0, "DM": -1.0, "MF": 2.0,
+                            "LB": -2.0, "RB": -2.0, "CB": -3.0}.get(player.role, 1.0)
+                tx = carrier.pos[0] + dir_x * role_fwd
+                tz = carrier.pos[1] + offset_z
+                tx, tz = _clamp_to_formation(player, tx, tz)
+                return {"action": "position", "target_pos": [round(tx, 1), round(tz, 1)],
+                        "thought": "接应"}
+
     # Attacker: advance; defender: stay near base; all: lean toward ball
     tx = player.base_pos[0] + (bx - player.base_pos[0]) * 0.25
     tz = player.base_pos[1] + (bz - player.base_pos[1]) * 0.25
@@ -500,23 +530,29 @@ def _gk_decision(player: PlayerState, state: GameState) -> dict:
             from .physics import start_kick_charge
             d = attack_dir(player.team)
 
-            # Score each teammate by openness (no opponents nearby) and forward progress
+            # Score each teammate by openness, forward progress, AND distance.
+            # Real GKs prefer to roll the ball to a CB 8-15m away rather than
+            # punting 35m every time. Quadratic distance penalty enforces this.
             best = None
             best_score = -1e9
             for mate in state.teammates(player):
                 if mate.role == "GK" or mate.red_card:
                     continue
                 forward = (mate.pos[0] - player.pos[0]) * d
-                if forward < 5:  # too close / behind GK
+                if forward < 4:  # too close / behind GK
                     continue
+                dist = math.hypot(mate.pos[0] - player.pos[0],
+                                  mate.pos[1] - player.pos[1])
                 # Min distance from any opponent (skip GK)
                 min_opp_d = min(
                     (math.hypot(o.pos[0] - mate.pos[0], o.pos[1] - mate.pos[1])
                      for o in state.opponents(mate) if o.role != "GK"),
                     default=99.0,
                 )
-                # Score: prefer open teammates (high min_opp_d), slight bonus for forward progress
-                score = min_opp_d * 1.5 + min(forward, 30.0) * 0.4
+                # Distance preference centered around 12m (a CB roll-out).
+                # Penalty grows quickly past 20m so 30m+ punts are rare.
+                dist_pref = -((dist - 12.0) ** 2) / 30.0
+                score = min_opp_d * 1.4 + min(forward, 25.0) * 0.3 + dist_pref
                 if score > best_score:
                     best_score = score
                     best = mate
@@ -626,7 +662,11 @@ def _clamp_to_formation(player: PlayerState, tx: float, tz: float) -> tuple[floa
 
 
 def _apply_decision(player: PlayerState, decision: dict, state: GameState, source: str = "LLM") -> None:
-    from .physics import start_kick_charge
+    from .physics import start_kick_charge, resolve_shot
+
+    # Red-carded players are off the field. Do not let them act.
+    if player.red_card:
+        return
 
     action = decision.get("action", "position")
     thought = (decision.get("thought") or "").strip()[:16]
@@ -638,77 +678,13 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
     player.last_intent = decision
 
     if action == "shoot" and player.has_ball and not player.charging_action:
-        gx = AWAY_GOAL_X if player.team == "home" else HOME_GOAL_X
-        shooting = player.stats.get("shooting", 70) / 100.0
-        dist_to_goal = math.hypot(gx - player.pos[0], player.pos[1])
-        # Angle penalty: shots from wide angles are harder
-        angle_penalty = min(1.0, abs(player.pos[1]) / 22.0)
-
-        opp_gk = next((p for p in state.opponents(player) if p.role == "GK"), None)
-        gk_save = (opp_gk.stats.get("defending", 70) / 100.0) if opp_gk else 0.7
-
-        # ── Outcome probabilities — tuned for ~8-12% conversion rate (real football) ──
-        dist_factor = 1.0
-        if dist_to_goal > 30:
-            dist_factor = 0.10    # 30+ m almost never goes in
-        elif dist_to_goal > 22:
-            dist_factor = 0.30
-        elif dist_to_goal > 16:
-            dist_factor = 0.55
-        elif dist_to_goal > 10:
-            dist_factor = 0.95
-        else:
-            dist_factor = 1.25    # close range bonus
-
-        # Reduced base coefficient (0.5 → 0.32), stronger angle/GK penalties
-        p_goal = max(0.02, min(0.32, shooting * 0.32 * dist_factor
-                                      * (1 - angle_penalty * 0.6)
-                                      * (1 - gk_save * 0.75)))
-
-        # Remaining (1-p_goal) split: 40% saved, 38% off-target, 8% post, 14% blocked
-        roll = random.random()
-        if roll < p_goal:
-            outcome = "goal"
-        elif roll < p_goal + (1 - p_goal) * 0.40:
-            outcome = "saved"
-        elif roll < p_goal + (1 - p_goal) * 0.78:
-            outcome = "off"
-        elif roll < p_goal + (1 - p_goal) * 0.86:
-            outcome = "post"
-        else:
-            outcome = "blocked"
-
-        # Translate outcome → kick parameters
-        pos_z = float((decision.get("target_pos") or [gx, 0.0])[1] if len(decision.get("target_pos") or []) > 1 else 0.0)
-        pos_z = max(-GOAL_HALF_W + 0.4, min(GOAL_HALF_W - 0.4, pos_z))
-
-        if outcome == "goal":
-            target = [gx, pos_z + random.uniform(-1.0, 1.0)]
-            speed = 25.0 + shooting * 10.0
-        elif outcome == "saved":
-            # Aim near GK's expected position so they catch it
-            gk_z = opp_gk.pos[1] if opp_gk else 0.0
-            target = [gx, gk_z + random.uniform(-0.5, 0.5)]
-            speed = 22.0 + shooting * 8.0
-        elif outcome == "off":
-            # Wide of the post
-            sign = random.choice([-1, 1])
-            target = [gx, sign * (GOAL_HALF_W + random.uniform(0.5, 2.5))]
-            speed = 22.0 + shooting * 8.0
-        elif outcome == "post":
-            # Crashes against the post — aim AT the post
-            sign = random.choice([-1, 1])
-            target = [gx, sign * (GOAL_HALF_W - 0.05)]
-            speed = 26.0 + shooting * 8.0
-        else:  # blocked
-            # Defender in front — short kick that gets eaten
-            dir_x = 1 if player.team == "home" else -1
-            target = [player.pos[0] + dir_x * 4.0, player.pos[1] + random.uniform(-2, 2)]
-            speed = 14.0 + shooting * 4.0
-
-        dur_ms = 380.0 + min(220.0, max(0, dist_to_goal - 6.0) * 8.0)
+        # LLM may suggest where in the goal to aim — feed that into resolve_shot.
+        pos = decision.get("target_pos") or []
+        preferred_z = float(pos[1]) if len(pos) >= 2 else None
+        outcome, target, speed, dur_ms = resolve_shot(
+            state, player, aim_z=preferred_z, snap=False
+        )
         start_kick_charge(state, player, "shoot", target, speed, dur_ms)
-        # Stash outcome — physics layer broadcasts the resolution event when the ball arrives
         state.ball.shot_outcome = outcome
         state.ball.shot_player_name = player.name_zh
         state.add_event(f"{player.name_zh} 起脚射门！")
@@ -716,9 +692,16 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
     elif action == "pass" and player.has_ball and not player.charging_action:
         target_name = decision.get("target_player", "")
         target = state.player_by_name(target_name, player.team)
+        # Reject the LLM's pick if it's too far for a normal pass — long-distance
+        # balls should go through the dedicated long_ball action so we can tune
+        # speed/wind-up separately.
+        if target:
+            tdist = math.hypot(target.pos[0] - player.pos[0], target.pos[1] - player.pos[1])
+            if tdist > 16.0:
+                target = None
         if not target:
             # Sensible default: short forward pass to nearest open teammate
-            target = _pick_pass_target(player, state, max_distance=22.0)
+            target = _pick_pass_target(player, state, max_distance=16.0)
         if target:
             passing = player.stats.get("passing", 70) / 100.0
             lead_factor = 0.25 + passing * 0.15
@@ -792,15 +775,21 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
 
     # ── Extended action set ──
     elif action == "through_pass" and player.has_ball and not player.charging_action:
-        # Direct pass through the defensive line — fast, low arc, lead pass
+        # Direct pass through the defensive line — fast, low arc, lead pass.
         target_name = decision.get("target_player", "")
-        # Through-balls go to a forward (intentional). _pick_advanced_mate is fine here.
         target = state.player_by_name(target_name, player.team) or _pick_advanced_mate(player, state)
+        # Distance gate: through-balls should still be ≤22m (deep through-ball, not a hopeful 40m punt).
+        if target:
+            tdist = math.hypot(target.pos[0] - player.pos[0], target.pos[1] - player.pos[1])
+            if tdist > 22.0:
+                # Too far for a through-ball — fall back to a short forward pass instead.
+                target = _pick_pass_target(player, state, max_distance=16.0)
+                if target:
+                    player.action = "pass"  # reflect actual execution to frontend
         if target:
             passing = player.stats.get("passing", 70) / 100.0
             dir_x = 1 if player.team == "home" else -1
-            # Lead the receiver further (8m ahead) for a through ball
-            lead = [target.pos[0] + dir_x * 8.0, target.pos[1] + (target.target[1] - target.pos[1]) * 0.5]
+            lead = [target.pos[0] + dir_x * 6.0, target.pos[1] + (target.target[1] - target.pos[1]) * 0.5]
             jitter = (1.0 - passing) * 3.0
             lead[0] += random.uniform(-jitter, jitter); lead[1] += random.uniform(-jitter, jitter)
             speed = 18.0 + passing * 7.0
@@ -809,28 +798,72 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
             state.add_event(f"{player.name_zh} 直塞 → {target.name_zh}")
 
     elif action == "cross" and player.has_ball and not player.charging_action:
-        # Cross from a wing into the box — high arc, central target
-        passing = player.stats.get("passing", 70) / 100.0
+        # Cross from a wing into the box — high arc, central target.
+        # Only legitimate from wide attacking positions; otherwise demote to short pass.
         gx = AWAY_GOAL_X if player.team == "home" else HOME_GOAL_X
-        # Aim for penalty spot area
-        target_x = gx - (1 if player.team == "home" else -1) * 11.0
-        target_z = random.uniform(-6.0, 6.0)
-        speed = 16.0 + passing * 4.0
-        start_kick_charge(state, player, "pass", [target_x, target_z], speed,
-                          duration_ms=400)
-        state.add_event(f"{player.name_zh} 边路传中")
+        dir_x = 1 if player.team == "home" else -1
+        # "Wide & advanced" = past halfway in own attacking direction AND outside the central channel
+        is_wide = abs(player.pos[1]) > 14.0
+        is_advanced = (player.pos[0] * dir_x) > 0  # past halfway
+        if not (is_wide and is_advanced) and state.restart_kind != "corner":
+            # Not a real cross situation — degrade to short pass so we don't spam 25m balls.
+            short_target = _pick_pass_target(player, state, max_distance=16.0)
+            if short_target:
+                passing = player.stats.get("passing", 70) / 100.0
+                lead = [short_target.pos[0] + (short_target.target[0] - short_target.pos[0]) * 0.3,
+                        short_target.pos[1] + (short_target.target[1] - short_target.pos[1]) * 0.3]
+                speed = 15.0 + passing * 6.0
+                start_kick_charge(state, player, "pass", lead, speed, duration_ms=260,
+                                  target_player_id=short_target.id)
+                state.add_event(f"{player.name_zh} 短传 → {short_target.name_zh}")
+                player.action = "pass"  # reflect actual execution to frontend
+        else:
+            passing = player.stats.get("passing", 70) / 100.0
+            target_x = gx - dir_x * 11.0
+            target_z = random.uniform(-6.0, 6.0)
+            speed = 16.0 + passing * 4.0
+            start_kick_charge(state, player, "pass", [target_x, target_z], speed,
+                              duration_ms=400)
+            state.add_event(f"{player.name_zh} 边路传中")
 
     elif action == "long_ball" and player.has_ball and not player.charging_action:
-        # Long-range diagonal switch — high speed, low arc
+        # Long-range switch / counterattack ball. Should ONLY be used when:
+        #   - kicker is a GK or defender taking goal kick / clearance, OR
+        #   - the picked target is genuinely 25m+ away (real long ball)
+        # Otherwise it's the LLM abusing this action — demote to a normal pass.
         target_name = decision.get("target_player", "")
         target = state.player_by_name(target_name, player.team) or _pick_advanced_mate(player, state)
+        is_set_piece = state.restart_kind in ("goalkick", "freekick")
+        is_keeper = player.role == "GK"
         if target:
-            passing = player.stats.get("passing", 70) / 100.0
-            lead = [target.pos[0], target.pos[1]]
-            speed = 22.0 + passing * 6.0
-            start_kick_charge(state, player, "pass", lead, speed, duration_ms=500,
-                              target_player_id=target.id)
-            state.add_event(f"{player.name_zh} 长传 → {target.name_zh}")
+            tdist = math.hypot(target.pos[0] - player.pos[0], target.pos[1] - player.pos[1])
+            qualifies_as_long = (tdist >= 25.0) or is_set_piece or is_keeper
+            if not qualifies_as_long:
+                # LLM picked someone too close for a "long ball" — fall back to short pass.
+                short_target = _pick_pass_target(player, state, max_distance=16.0)
+                if short_target:
+                    passing = player.stats.get("passing", 70) / 100.0
+                    lead = [short_target.pos[0], short_target.pos[1]]
+                    speed = 15.0 + passing * 6.0
+                    start_kick_charge(state, player, "pass", lead, speed, duration_ms=260,
+                                      target_player_id=short_target.id)
+                    state.add_event(f"{player.name_zh} 短传 → {short_target.name_zh}")
+                    player.action = "pass"  # reflect actual execution to frontend
+                target = None  # consumed
+            else:
+                passing = player.stats.get("passing", 70) / 100.0
+                # Cap delivery distance so we don't see 50m bombs every possession.
+                if tdist > 45.0:
+                    # Aim partway toward target instead
+                    ratio = 45.0 / tdist
+                    lead = [player.pos[0] + (target.pos[0] - player.pos[0]) * ratio,
+                            player.pos[1] + (target.pos[1] - player.pos[1]) * ratio]
+                else:
+                    lead = [target.pos[0], target.pos[1]]
+                speed = 22.0 + passing * 6.0
+                start_kick_charge(state, player, "pass", lead, speed, duration_ms=500,
+                                  target_player_id=target.id)
+                state.add_event(f"{player.name_zh} 长传 → {target.name_zh}")
 
     elif action == "shield":
         # Hold the ball, face the nearest opponent. Don't move much.
@@ -913,10 +946,14 @@ def _pick_advanced_mate(player: PlayerState, state: GameState) -> PlayerState | 
 
 
 def _pick_pass_target(player: PlayerState, state: GameState,
-                       max_distance: float = 25.0,
-                       min_forward: float = 1.0) -> PlayerState | None:
-    """Pick a SENSIBLE pass target: forward-but-close teammate with clearance.
-    Scoring prefers short, open passes over hopeful long balls.
+                       max_distance: float = 22.0,
+                       min_forward: float = -3.0) -> PlayerState | None:
+    """Pick a SENSIBLE pass target with a strong short-pass preference.
+
+    Real football: most completed passes are 5-15m. We score by openness and
+    forward progress, but apply a *bell-shaped* distance preference centered
+    around 8m — a 7-10m pass scores MUCH higher than a 20m pass to a
+    similarly-open mate. Also allows small lateral / drop-back passes.
     """
     dir_x = 1 if player.team == "home" else -1
     candidates: list[tuple[float, PlayerState]] = []
@@ -928,23 +965,26 @@ def _pick_pass_target(player: PlayerState, state: GameState,
         if d > max_distance or d < 1.5:
             continue
         if forward < min_forward:
-            # Allow lateral/back passes only if no forward option exists; mark with low base score
             continue
         opp_d = min(
             (math.hypot(o.pos[0] - mate.pos[0], o.pos[1] - mate.pos[1])
              for o in state.opponents(mate) if o.role != "GK"),
             default=99.0,
         )
-        # Open + forward, but quadratic distance penalty so 25m passes score worse than 8m.
-        score = opp_d * 2.0 + min(forward, 15) * 0.4 - (d * d) / 60
+        # Bell-shaped distance preference: peaks at 8m, drops fast outside [5,14]m.
+        # At d=8  → 0; at d=4 or 12 → -1.6; at d=18 → -10; at d=22 → -19.6.
+        # Forward progress and open space still matter, but distance dominates.
+        dist_pref = -((d - 8.0) ** 2) / 10.0
+        score = opp_d * 1.2 + min(forward, 12) * 0.35 + dist_pref
         candidates.append((score, mate))
     if not candidates:
-        # No sensible forward option — fall back to lateral/back support
+        # No mate within range at all — fall back to nearest non-GK teammate.
+        # (very rare; only when ball-carrier is fully isolated)
         for mate in state.teammates(player):
             if mate.role == "GK" or mate.red_card:
                 continue
             d = math.hypot(mate.pos[0] - player.pos[0], mate.pos[1] - player.pos[1])
-            if 2 < d < 18:
+            if 2 < d < 30:
                 candidates.append((-d, mate))
         if not candidates:
             return None
@@ -980,6 +1020,8 @@ async def run_decision_round(state: GameState) -> None:
 
     # 1) Goalkeepers — rule-based, every round
     for p in state.all_players:
+        if p.red_card:
+            continue
         if p.role == "GK":
             dec = _gk_decision(p, state)
             _apply_decision(p, dec, state, source="规则")
@@ -988,7 +1030,7 @@ async def run_decision_round(state: GameState) -> None:
     # 2) Bootstrap: anyone who never had a decision gets an immediate rule default,
     #    so players don't freeze waiting for their first LLM reply.
     for p in state.all_players:
-        if p.role == "GK":
+        if p.role == "GK" or p.red_card:
             continue
         if p.last_decision_ts == 0.0:
             dec = _fallback(p, state)
@@ -998,7 +1040,7 @@ async def run_decision_round(state: GameState) -> None:
     # 3) Pick due players for LLM refresh
     due: list[PlayerState] = []
     for p in state.all_players:
-        if p.role == "GK":
+        if p.role == "GK" or p.red_card:
             continue
         if _inflight.get(p.id):
             continue  # already has a call in flight
@@ -1081,3 +1123,58 @@ async def run_celebration_round(state: GameState, scoring_team: str, scorer_name
         if result:
             is_scorer = (player.name_zh == scorer_name)
             _apply_celebration(player, result, is_scorer)
+
+
+# ─────────────────────────── Commentary ────────────────────────────────
+
+COMMENTARY_PROMPT = """你是中文足球解说员，风格像詹俊或贺炜，要有现场感和感染力。
+任务：根据当前比赛实况给出 1 句中文解说（最多 30 字）。
+要求：
+- 语气随场景变化：进球激情、险情紧张、平稳推进沉稳、长时间无事件可点评战术
+- 直接说人名/球队名（已给出），不要"那位球员""主队"这种泛指
+- 不要重复刚才提到过的事件（避免"又是""再次"除非真的连续发生）
+- 不要解说视野外内容
+仅返回 JSON：{"text":"<解说原文>"}"""
+
+
+def _build_commentary_context(state: GameState, kind: str, hint: str | None) -> str:
+    mins = int(state.game_time // 60)
+    secs = int(state.game_time % 60)
+    carrier = state.player_by_id(state.ball.carrier_id)
+    home_zh = state.home_team.get("name_zh") or state.home_team.get("name", "主队")
+    away_zh = state.away_team.get("name_zh") or state.away_team.get("name", "客队")
+    recent = [ev.text for ev in state.recent_events[-4:]]
+    ctx = {
+        "时间": f"{mins:02d}:{secs:02d}",
+        "比分": f"{home_zh} {state.score[0]} - {state.score[1]} {away_zh}",
+        "场景": kind,
+        "提示": hint or "",
+        "持球": (carrier.name_zh + "（" + ("主队" if carrier.team == "home" else "客队") + "）") if carrier else "无人",
+        "控球方": ("主队" if state.possession == "home" else "客队") if state.possession else "争夺中",
+        "最近事件": recent,
+        "射门": [state.home_shots, state.away_shots],
+        "角球": [state.home_corners, state.away_corners],
+    }
+    return json.dumps(ctx, ensure_ascii=False, separators=(",", ":"))
+
+
+async def run_commentary(state: GameState, kind: str = "observe", hint: str | None = None) -> str | None:
+    """One-shot commentary generation. Returns the commentary text or None on failure.
+
+    kind: 'goal' | 'shot' | 'corner' | 'freekick' | 'foul' | 'card' | 'observe' | 'kickoff' | 'fulltime'
+    hint: optional one-line scenario detail (e.g. scorer name, foul type)
+    """
+    try:
+        ctx = _build_commentary_context(state, kind, hint)
+        result = await asyncio.wait_for(
+            _call_llm(COMMENTARY_PROMPT, ctx), timeout=8.0
+        )
+        if not result:
+            return None
+        text = (result.get("text") or "").strip()
+        if not text or len(text) > 80:
+            return None
+        return text
+    except (asyncio.TimeoutError, Exception) as e:
+        log.warning("Commentary error: %s", e)
+        return None

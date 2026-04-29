@@ -24,7 +24,17 @@ from .state import (
 PLAYER_SPEED_BASE = 7.0   # m/s at pace=70
 PICKUP_RADIUS = 1.6        # m — distance to pick up the ball
 BALL_GRAVITY = 9.8
-BALL_FRICTION = 0.80       # per-second speed decay on ground
+# Rolling friction coefficient. Empirically a real ball on grass loses ~40-50%
+# velocity per second. We use exponential decay: vel *= exp(-k*dt). k≈0.55 gives
+# ~58% retention per second (good middle of grass conditions).
+BALL_ROLL_FRICTION_K = 0.55
+# Per-bounce horizontal energy retention. Real grass bounce: 0.82-0.90.
+BALL_BOUNCE_HORIZONTAL_RETAIN = 0.86
+# Per-bounce vertical restitution.
+BALL_BOUNCE_VERTICAL_RESTITUTE = 0.40
+# Player-to-player soft repulsion radius (collision avoidance).
+PLAYER_SEPARATION_RADIUS = 1.0
+PLAYER_SEPARATION_FORCE = 1.6   # m/s push when fully overlapping
 
 # Reactive-layer tuning
 INTERCEPT_MAX_DIST = 14.0       # won't chase a ball farther than this
@@ -47,6 +57,7 @@ def update_physics(state: GameState, dt: float) -> None:
     _tick_charges(state, dt)
     _reactive_behaviors(state, dt)
     _update_players(state, dt)
+    _separate_players(state, dt)
     _check_possession(state)
 
 
@@ -57,9 +68,17 @@ def _update_ball(state: GameState, dt: float) -> None:
         carrier = state.player_by_id(b.carrier_id)
         if carrier:
             dir_x = attack_dir(carrier.team)
-            b.pos[0] = carrier.pos[0] + dir_x * 0.5
+            # Clamp the carrier-locked ball strictly inside the field so a player
+            # chasing the touchline doesn't drag the ball into out-of-bounds /
+            # phantom-goal territory. Goal-line clamp uses FIELD_W/2 - 0.3 so the
+            # ball never sits inside the goal frame from carrying alone.
+            ball_x = carrier.pos[0] + dir_x * 0.5
+            ball_z = carrier.pos[1]
+            ball_x = max(-FIELD_W / 2 + 0.3, min(FIELD_W / 2 - 0.3, ball_x))
+            ball_z = max(-FIELD_H / 2 + 0.3, min(FIELD_H / 2 - 0.3, ball_z))
+            b.pos[0] = ball_x
             b.pos[1] = 0.22
-            b.pos[2] = carrier.pos[1]   # carrier.pos[1] is z
+            b.pos[2] = ball_z
             b.vel = [0.0, 0.0, 0.0]
             return
         else:
@@ -102,23 +121,30 @@ def _update_ball(state: GameState, dt: float) -> None:
                     state.add_event(f"⚠️ {p.name_zh} 用身体挡住！")
                     break
 
-    # Ground bounce
+    # Ground bounce — only damp horizontal on the actual landing tick (vy < 0).
     if b.pos[1] < 0.22:
         b.pos[1] = 0.22
         if abs(b.vel[1]) > 0.5:
-            b.vel[1] = -b.vel[1] * 0.35
+            b.vel[1] = -b.vel[1] * BALL_BOUNCE_VERTICAL_RESTITUTE
+            # Real bounces preserve most horizontal energy.
+            b.vel[0] *= BALL_BOUNCE_HORIZONTAL_RETAIN
+            b.vel[2] *= BALL_BOUNCE_HORIZONTAL_RETAIN
         else:
+            # Settled on ground — kill micro-vertical jitter only.
             b.vel[1] = 0.0
-        b.vel[0] *= 0.75
-        b.vel[2] *= 0.75
 
-    # Rolling friction
+    # Rolling friction — applies whenever the ball is at rest height.
     if b.pos[1] <= 0.23:
         spd = math.hypot(b.vel[0], b.vel[2])
         if spd > 0.05:
-            f = max(0.0, 1.0 - dt * 2.8)
+            # Exponential decay; ≈58% retention per real second at default k.
+            f = math.exp(-BALL_ROLL_FRICTION_K * dt)
             b.vel[0] *= f
             b.vel[2] *= f
+        elif spd > 0.0:
+            # Tiny residual speed — snap to zero so ball settles cleanly.
+            b.vel[0] = 0.0
+            b.vel[2] = 0.0
 
     # ── OUT OF BOUNDS detection ──
     # Side line (z out): throw-in
@@ -126,13 +152,13 @@ def _update_ball(state: GameState, dt: float) -> None:
     out_x = abs(b.pos[0]) > FIELD_W / 2 + 1.0
     out_z = abs(b.pos[2]) > FIELD_H / 2 + 1.0
 
-    # Early-return only if ball is STRICTLY between posts — let engine.check_goal
-    # detect a real goal. If ball is past goal line but wide of posts, it's a
-    # legitimate corner / goal-kick situation and set-piece should fire.
+    # Early-return only if ball is in the goal mouth — past the goal line but
+    # still within the goal frame's depth (so a ball that flew over the bar and
+    # is now landing 5m behind the net doesn't get treated as a goal).
     in_goal_area = (
-        abs(b.pos[0]) > FIELD_W / 2
-        and abs(b.pos[2]) < GOAL_HALF_W       # strictly within posts
-        and -0.5 < b.pos[1] < GOAL_H + 0.5
+        FIELD_W / 2 < abs(b.pos[0]) < FIELD_W / 2 + 2.5     # within ~2.5m of goal line
+        and abs(b.pos[2]) < GOAL_HALF_W                     # strictly within posts
+        and -0.05 < b.pos[1] < GOAL_H                       # strictly under bar
     )
 
     if (out_x or out_z) and not in_goal_area:
@@ -153,6 +179,10 @@ def _award_foul(state: GameState, fouler: PlayerState, victim: PlayerState) -> N
     """Award a foul: free kick (or penalty if in box) + possible card.
     Carded players can be sent off after 2 yellows or a straight red.
     """
+    if fouler.red_card:
+        # Already off the field — refuse to process further fouls. Defensive guard;
+        # all callers are now expected to filter red-card players first.
+        return
     fouler.fouls += 1
     if fouler.team == "home":
         state.home_fouls += 1
@@ -187,7 +217,11 @@ def _award_foul(state: GameState, fouler: PlayerState, victim: PlayerState) -> N
         # Set up penalty spot (11m from goal line)
         pk_x = own_goal_x + (11 if own_goal_x < 0 else -11)
         spot_x, spot_z = pk_x, 0.0
-        state.phase = "penalty"
+        # Use restart pause — engine's existing logic clears it after restart_until_ts.
+        # Without this, phase="penalty" would never tick physics and the game hangs.
+        state.phase = "restart"
+        state.restart_until_ts = time.time() + 2.5
+        state.restart_kind = "penalty"
         # Clear penalty box: move everyone except the taker and the defending GK
         # outside the 16.5m box
         box_x_min, box_x_max = (own_goal_x, own_goal_x + 16.5) if own_goal_x < 0 \
@@ -221,14 +255,22 @@ def _award_foul(state: GameState, fouler: PlayerState, victim: PlayerState) -> N
         perp_x, perp_z = -nz, nx
         for i, defender in enumerate(defenders[:3]):
             offset = (i - 1) * 1.0  # -1, 0, +1 meters apart
-            defender.pos = [wall_center[0] + perp_x * offset,
-                            wall_center[1] + perp_z * offset]
+            wall_pos = [wall_center[0] + perp_x * offset,
+                        wall_center[1] + perp_z * offset]
+            defender.pos = list(wall_pos)
+            # Lock target to wall spot so they don't drift during the pause
+            defender.target = list(wall_pos)
+            # Suppress LLM input until restart ends — they should hold the wall
+            defender.last_decision_ts = time.time() + 4.0
+            defender.thought = "人墙"
+            defender.thought_ts = time.time()
 
     # Award the free kick spot to the victim's team
     state.ball.pos = [spot_x, 0.22, spot_z]
     state.ball.vel = [0.0, 0.0, 0.0]
     state.ball.carrier_id = None
     state.ball.last_kicker_id = None
+    state.ball.intended_receiver_id = None
     # Move taker to spot — pick nearest teammate of victim
     candidates = [p for p in state.all_players
                   if p.team == victim.team and p.role != "GK" and not p.red_card]
@@ -241,6 +283,14 @@ def _award_foul(state: GameState, fouler: PlayerState, victim: PlayerState) -> N
         state.ball.carrier_pickup_ts = time.time()
         state.possession = victim.team
         taker.last_decision_ts = 0.0
+        # Add a brief restart pause for non-penalty free kicks too — gives the
+        # wall time to set up and prevents defenders from immediately mobbing
+        # the taker. Penalty already set restart above; don't overwrite.
+        if state.phase != "restart":
+            state.phase = "restart"
+            # 5s — long enough that the 3-player wall is clearly visible before kick.
+            state.restart_until_ts = time.time() + 5.0
+            state.restart_kind = "freekick"
 
 
 def _award_set_piece(state: GameState, out_x: bool, out_z: bool) -> None:
@@ -307,31 +357,23 @@ def _award_set_piece(state: GameState, out_x: bool, out_z: bool) -> None:
             taker.pos = list(spot)
     elif kind == "corner":
         # Prefer a winger (LW/RW) on the side that matches the corner z direction.
-        # Their natural position is near the touchline, so teleport feels minimal.
         prefer_left = spot[1] < 0
         wing_role = "LW" if prefer_left else "RW"
         wingers = [p for p in candidates if p.role == wing_role]
         if wingers:
             taker = wingers[0]
         else:
-            # Fallback: any wide midfielder, otherwise closest player
             wide = [p for p in candidates if p.role in ("LB", "RB", "AM", "CM")]
             taker = min(wide or candidates,
                         key=lambda p: math.hypot(p.pos[0] - spot[0], p.pos[1] - spot[1]))
-        # Walk them to corner over the 1.5s pause — set target, don't teleport.
-        # If too far away (>15m), do a short teleport halfway so they make it in time.
-        d = math.hypot(taker.pos[0] - spot[0], taker.pos[1] - spot[1])
-        if d > 15:
-            # Teleport partway: 5m from spot toward their natural position
-            taker.pos = [spot[0] * 0.7 + taker.pos[0] * 0.3,
-                          spot[1] * 0.7 + taker.pos[1] * 0.3]
+        # Teleport directly to the corner spot — the previous "walk to it" approach
+        # left the taker stranded with no ball if they didn't arrive in 1.5s.
+        taker.pos = list(spot)
         taker.target = list(spot)
     elif kind == "throwin":
-        # Closest fullback or winger — naturally on the touchline already
         taker = min(candidates, key=lambda p: math.hypot(p.pos[0] - spot[0], p.pos[1] - spot[1]))
-        d = math.hypot(taker.pos[0] - spot[0], taker.pos[1] - spot[1])
-        if d > 8:
-            taker.pos = [spot[0], (spot[1] + taker.pos[1]) / 2]
+        # Always teleport to the touchline — same reason as corners.
+        taker.pos = list(spot)
         taker.target = list(spot)
     else:
         if not candidates:
@@ -342,19 +384,22 @@ def _award_set_piece(state: GameState, out_x: bool, out_z: bool) -> None:
     if taker:
         for p in state.all_players:
             p.has_ball = False
-        # NOTE: don't snap carrier yet — they'll pick up via _check_possession
-        # when they actually arrive at the ball during the restart pause.
-        # If they're already at the spot (within 2m) attach immediately.
-        d_to_spot = math.hypot(taker.pos[0] - spot[0], taker.pos[1] - spot[1])
-        if d_to_spot < 2.0:
-            taker.has_ball = True
-            state.ball.carrier_id = taker.id
-            state.ball.carrier_pickup_ts = time.time()
+        # Snap the ball to the taker so the LLM context flags this as a set-piece
+        # (the corner/freekick prompt only fires when the taker actually has the ball).
+        taker.has_ball = True
+        state.ball.carrier_id = taker.id
+        state.ball.carrier_pickup_ts = time.time()
+        state.ball.pos = [spot[0], 0.22, spot[1]]
+        state.ball.vel = [0.0, 0.0, 0.0]
         state.possession = give_to
-        # Brief "restart" pause — gives the player visual time to understand
-        # what just happened (ball "warps" from out-of-bounds to spot otherwise).
+        # Restart pause — gives the player visual time to see the ball get placed,
+        # the wall to assemble (free kicks), and runners to crash the box (corners).
         state.phase = "restart"
-        state.restart_until_ts = time.time() + 1.5
+        # Free kicks: 5s so the 3-player wall is clearly visible
+        # Corners: 3s so runners can crash the box
+        # Throw-in / goal-kick: 2s, less ceremony
+        pause_by_kind = {"freekick": 5.0, "corner": 3.0}
+        state.restart_until_ts = time.time() + pause_by_kind.get(kind, 2.0)
         state.restart_kind = kind
 
         # ── Position other players for the set-piece ──
@@ -484,15 +529,16 @@ def _update_players(state: GameState, dt: float) -> None:
         dist = math.hypot(dx, dz)
 
         # ── Stamina drain/recovery ──
+        # Calibrated so a top-condition player wears down to ~30 stamina around
+        # minute 70-80, matching real-football pacing. sim_dt = real_dt × speed_mult,
+        # so coefficients here are "per game-second": sprint loses 0.30/game-sec,
+        # jog 0.13/game-sec, recovery +0.50/game-sec.
         if dist > 1.5:
-            # Sprinting hard — heavy drain
-            p.stamina = max(0.0, p.stamina - 0.55 * sim_dt)
+            p.stamina = max(0.0, p.stamina - 0.30 * sim_dt)
         elif dist > 0.4:
-            # Jogging
-            p.stamina = max(0.0, p.stamina - 0.25 * sim_dt)
+            p.stamina = max(0.0, p.stamina - 0.13 * sim_dt)
         else:
-            # Standing — recover
-            p.stamina = min(100.0, p.stamina + 0.30 * sim_dt)
+            p.stamina = min(100.0, p.stamina + 0.50 * sim_dt)
 
         if dist > 0.12:
             spd = player_speed(p)
@@ -513,6 +559,145 @@ def _update_players(state: GameState, dt: float) -> None:
             step = min(dist, spd * dt)
             p.pos[0] += (dx / dist) * step
             p.pos[1] += (dz / dist) * step
+
+
+# ─────────────────────────── Shot resolution ────────────────────────────
+
+def resolve_shot(
+    state: GameState,
+    shooter: PlayerState,
+    aim_z: float | None = None,
+    snap: bool = False,
+) -> tuple[str, list[float], float, float]:
+    """Roll a shot outcome and return (outcome, target_xz, speed, duration_ms).
+
+    Used by BOTH the LLM-driven shoot in `_apply_decision` and the reactive
+    auto-shoot. Single source of truth for goal/save/off/post/blocked
+    distribution so the per-90 conversion rate is consistent regardless of
+    who triggered the shot.
+
+    Args:
+        aim_z: where the LLM/AI wanted to put the ball laterally (for "goal"
+               outcome, used as the aim point near the post). None = random.
+        snap:  True for reactive auto-shots (a touch less accurate, faster
+               wind-up, more variance) vs deliberate LLM shots.
+    """
+    gx = AWAY_GOAL_X if shooter.team == "home" else HOME_GOAL_X
+    px, pz = shooter.pos[0], shooter.pos[1]
+    shooting = shooter.stats.get("shooting", 70) / 100.0
+    dist_to_goal = math.hypot(gx - px, pz)
+    angle_penalty = min(1.0, abs(pz) / 22.0)
+
+    opp_gk = next((p for p in state.opponents(shooter) if p.role == "GK"), None)
+    gk_save = (opp_gk.stats.get("defending", 70) / 100.0) if opp_gk else 0.7
+
+    # Distance bands roughly match real-football conversion curves
+    # (xG averages ~0.10/shot league-wide; close-range chances peak ~0.35).
+    if dist_to_goal > 30:
+        dist_factor = 0.08
+    elif dist_to_goal > 22:
+        dist_factor = 0.22
+    elif dist_to_goal > 16:
+        dist_factor = 0.45
+    elif dist_to_goal > 10:
+        dist_factor = 0.75
+    else:
+        dist_factor = 1.0
+
+    base = 0.26 if not snap else 0.18   # snap shots convert worse
+    p_goal = max(0.02, min(0.28, shooting * base * dist_factor
+                                  * (1 - angle_penalty * 0.65)
+                                  * (1 - gk_save * 0.85)))
+
+    roll = random.random()
+    if roll < p_goal:
+        outcome = "goal"
+    elif roll < p_goal + (1 - p_goal) * 0.40:
+        outcome = "saved"
+    elif roll < p_goal + (1 - p_goal) * 0.78:
+        outcome = "off"
+    elif roll < p_goal + (1 - p_goal) * 0.86:
+        outcome = "post"
+    else:
+        outcome = "blocked"
+
+    if aim_z is None:
+        aim_z = random.uniform(-GOAL_HALF_W + 0.4, GOAL_HALF_W - 0.4)
+    aim_z = max(-GOAL_HALF_W + 0.4, min(GOAL_HALF_W - 0.4, aim_z))
+
+    if outcome == "goal":
+        target = [gx, aim_z + random.uniform(-0.8, 0.8)]
+        speed = 25.0 + shooting * 10.0
+    elif outcome == "saved":
+        gk_z = opp_gk.pos[1] if opp_gk else 0.0
+        target = [gx, gk_z + random.uniform(-0.5, 0.5)]
+        speed = 22.0 + shooting * 8.0
+    elif outcome == "off":
+        sign = random.choice([-1, 1])
+        target = [gx, sign * (GOAL_HALF_W + random.uniform(0.5, 2.5))]
+        speed = 22.0 + shooting * 8.0
+    elif outcome == "post":
+        sign = random.choice([-1, 1])
+        target = [gx, sign * (GOAL_HALF_W - 0.05)]
+        speed = 26.0 + shooting * 8.0
+    else:  # blocked — shot stuffed by a defender's body
+        dir_x = 1 if shooter.team == "home" else -1
+        target = [px + dir_x * 4.0, pz + random.uniform(-2, 2)]
+        speed = 14.0 + shooting * 4.0
+
+    base_dur = 320.0 if snap else 380.0
+    dur_ms = base_dur + min(220.0, max(0, dist_to_goal - 6.0) * 8.0)
+    return outcome, target, speed, dur_ms
+
+
+# ─────────────────────────── Player-vs-player separation ────────────────
+
+def _separate_players(state: GameState, dt: float) -> None:
+    """Apply soft repulsion so two players never occupy the same spot.
+
+    Pairwise O(n²) is fine for 22 players. The push is symmetric (both move),
+    capped per-tick so it never replaces real motion. Carriers and players in
+    a kick charge are treated as "anchored" — opponents move around them
+    instead of pushing them off-spot.
+    """
+    players = state.all_players
+    n = len(players)
+    radius = PLAYER_SEPARATION_RADIUS
+    radius_sq = radius * radius
+    for i in range(n):
+        a = players[i]
+        if a.red_card:
+            continue
+        for j in range(i + 1, n):
+            b = players[j]
+            if b.red_card:
+                continue
+            dx = a.pos[0] - b.pos[0]
+            dz = a.pos[1] - b.pos[1]
+            dsq = dx * dx + dz * dz
+            if dsq >= radius_sq or dsq < 1e-6:
+                continue
+            d = math.sqrt(dsq)
+            # Linear push that goes to zero at radius and PLAYER_SEPARATION_FORCE
+            # at full overlap.
+            push = PLAYER_SEPARATION_FORCE * (1.0 - d / radius) * dt
+            nx = dx / d
+            nz = dz / d
+            a_anchored = a.charging_action or a.has_ball
+            b_anchored = b.charging_action or b.has_ball
+            if a_anchored and not b_anchored:
+                # Only b moves — and a bit further so b actually clears.
+                b.pos[0] -= nx * push * 2.0
+                b.pos[1] -= nz * push * 2.0
+            elif b_anchored and not a_anchored:
+                a.pos[0] += nx * push * 2.0
+                a.pos[1] += nz * push * 2.0
+            else:
+                # Both move equally.
+                a.pos[0] += nx * push
+                a.pos[1] += nz * push
+                b.pos[0] -= nx * push
+                b.pos[1] -= nz * push
 
 
 # ─────────────────────────── Kick charge-up ────────────────────────────
@@ -591,7 +776,13 @@ def _tick_charges(state: GameState, dt: float) -> None:
                     _clear_charge(p)
                     continue
 
-            kick_ball(state, p, target, speed=p.charging_speed)
+            # Hand off the intended receiver so reactive routing can guide them.
+            intended_receiver = (
+                p.charging_target_player_id
+                if p.charging_action == "pass" else None
+            )
+            kick_ball(state, p, target, speed=p.charging_speed,
+                       intended_receiver_id=intended_receiver)
             _clear_charge(p)
 
 
@@ -713,19 +904,26 @@ def _reactive_behaviors(state: GameState, dt: float) -> None:
     carrier = state.player_by_id(state.ball.carrier_id)
     if (carrier and carrier.action == "dribble"
             and not carrier.charging_action
+            and not carrier.red_card
             and now - carrier.last_dribble_check_ts > 1.2):
-        # Find nearest opponent
+        # Find nearest opponent — red-carded players are off the field, skip.
         challenger = None
         challenger_d = float("inf")
         for opp in state.opponents(carrier):
-            if opp.role == "GK":
+            if opp.role == "GK" or opp.red_card:
                 continue
             d = math.hypot(opp.pos[0] - carrier.pos[0], opp.pos[1] - carrier.pos[1])
             if d < challenger_d:
                 challenger_d = d
                 challenger = opp
+        # Don't let the SAME challenger spam tackles either — apply the cooldown
+        # symmetrically. Stops a defender chasing a loose ball from re-tackling
+        # the same carrier within 1.2s of pick-up.
+        if challenger and now - challenger.last_dribble_check_ts < 1.2:
+            challenger = None
         if challenger and challenger_d < 1.2:
             carrier.last_dribble_check_ts = now
+            challenger.last_dribble_check_ts = now
             drib = carrier.stats.get("dribbling", 70) / 100.0
             defe = challenger.stats.get("defending", 70) / 100.0
             # base 50/50, bias by skill differential
@@ -762,22 +960,42 @@ def _reactive_behaviors(state: GameState, dt: float) -> None:
     # ── Rule 1: AUTO-INTERCEPT ──
     # If the ball is loose/flying, the single closest player on each team
     # (not the last kicker) auto-targets the ball's predicted position.
+    # The named pass-receiver always gets routed first — they were already
+    # running into space when the kicker chose them; we don't want a different
+    # teammate beating them to "their" ball.
     if ball_loose:
+        # Predict ball position ~0.35s ahead, clamp to field.
+        predict_x = bx + state.ball.vel[0] * 0.35
+        predict_z = bz + state.ball.vel[2] * 0.35
+        predict_x = max(-FIELD_W / 2 + 2, min(FIELD_W / 2 - 2, predict_x))
+        predict_z = max(-FIELD_H / 2 + 2, min(FIELD_H / 2 - 2, predict_z))
+
+        # Named receiver — route them, claim them as the team's intercept slot.
+        receiver = state.player_by_id(state.ball.intended_receiver_id)
+        receiver_team_claimed: str | None = None
+        if (receiver and not receiver.red_card and not receiver.charging_action
+                and receiver.role != "GK"):
+            d_recv = math.hypot(receiver.pos[0] - bx, receiver.pos[1] - bz)
+            if d_recv < INTERCEPT_MAX_DIST + 6.0:   # generous range for the named receiver
+                receiver.target = [predict_x, predict_z]
+                receiver.reactive_override = "intercept"
+                receiver.action = "chase"
+                receiver_team_claimed = receiver.team
+
         for team in ("home", "away"):
-            teammates = [q for q in state.all_players if q.team == team and q.role != "GK"]
+            teammates = [q for q in state.all_players
+                          if q.team == team and q.role != "GK" and not q.red_card]
             # Exclude the last kicker briefly (so they don't immediately re-pick up their own kick)
             if state.ball.last_kicker_id is not None:
                 teammates = [q for q in teammates if q.id != state.ball.last_kicker_id]
+            # If we already routed the named receiver for this team, skip — don't
+            # double-assign two teammates to the same ball.
+            if team == receiver_team_claimed:
+                continue
             if not teammates:
                 continue
             nearest, d = _nearest_to(bx, bz, teammates)
             if nearest and d < INTERCEPT_MAX_DIST and not nearest.charging_action:
-                # Predict ball position ~0.5s ahead
-                predict_x = bx + state.ball.vel[0] * 0.35
-                predict_z = bz + state.ball.vel[2] * 0.35
-                # Clamp inside field
-                predict_x = max(-FIELD_W / 2 + 2, min(FIELD_W / 2 - 2, predict_x))
-                predict_z = max(-FIELD_H / 2 + 2, min(FIELD_H / 2 - 2, predict_z))
                 nearest.target = [predict_x, predict_z]
                 nearest.reactive_override = "intercept"
                 nearest.action = "chase"
@@ -793,7 +1011,7 @@ def _reactive_behaviors(state: GameState, dt: float) -> None:
             opponents = state.opponents(carrier)
             threat = False
             for opp in opponents:
-                if opp.role == "GK":
+                if opp.role == "GK" or opp.red_card:
                     continue
                 # In front of me (toward goal) and within cone radius
                 forward = (opp.pos[0] - carrier.pos[0]) * dir_x
@@ -802,15 +1020,16 @@ def _reactive_behaviors(state: GameState, dt: float) -> None:
                     threat = True
                     break
             if not threat:
+                # Snap-shot uses the same outcome roll as deliberate LLM shoots
+                # so conversion rate stays realistic regardless of who triggered it.
                 shooting = carrier.stats.get("shooting", 70) / 100.0
-                # aim a bit off-center for realism
-                aim_z = max(-GOAL_HALF_W + 0.4, min(GOAL_HALF_W - 0.4,
-                                                   random.uniform(-2.0, 2.0) * (1.0 - shooting)))
-                speed = 24.0 + shooting * 10.0 + random.uniform(-3, 3)
-                # Longer wind-up when farther (heavier shot); shorter when close
-                dur_ms = 350.0 + min(200.0, (dist_to_goal - 6.0) * 8.0)
-                start_kick_charge(state, carrier, "shoot",
-                                  [gx, aim_z], speed, dur_ms)
+                preferred_z = random.uniform(-2.0, 2.0) * (1.0 - shooting)
+                outcome, target, speed, dur_ms = resolve_shot(
+                    state, carrier, aim_z=preferred_z, snap=True
+                )
+                start_kick_charge(state, carrier, "shoot", target, speed, dur_ms)
+                state.ball.shot_outcome = outcome
+                state.ball.shot_player_name = carrier.name_zh
                 carrier.reactive_override = "auto_shoot"
                 carrier.action = "shoot"
                 state.add_event(f"{carrier.name_zh} 抓住机会起脚！")
@@ -828,22 +1047,24 @@ def _reactive_behaviors(state: GameState, dt: float) -> None:
         held_for = now - state.ball.carrier_pickup_ts
         in_grace = now < carrier.no_auto_pass_until
         pressers = [o for o in state.opponents(carrier)
-                    if math.hypot(o.pos[0] - carrier.pos[0], o.pos[1] - carrier.pos[1]) < AUTO_PASS_RADIUS]
+                    if not o.red_card
+                    and math.hypot(o.pos[0] - carrier.pos[0], o.pos[1] - carrier.pos[1]) < AUTO_PASS_RADIUS]
         if pressers and held_for > AUTO_PASS_HOLD_MIN and not in_grace:
             dir_x = 1 if carrier.team == "home" else -1
             best_mate = None
             best_score = -1e9
             for mate in state.teammates(carrier):
-                if mate.role == "GK" or mate.charging_action:
+                if mate.role == "GK" or mate.charging_action or mate.red_card:
                     continue
                 advance = (mate.pos[0] - carrier.pos[0]) * dir_x
                 d = math.hypot(mate.pos[0] - carrier.pos[0], mate.pos[1] - carrier.pos[1])
-                # Reject: too close, too far, or behind carrier
-                if d < 3.0 or d > 22.0 or advance < 0.5:
+                # Tight short-pass band only (under-pressure passes are short-and-quick).
+                if d < 3.0 or d > 14.0 or advance < -1.0:
                     continue
                 _, opp_d = _nearest(mate, state.opponents(carrier))
-                # Heavy clearance bonus, light forward bonus, quadratic distance penalty
-                score = opp_d * 2.0 + min(advance, 12) * 0.4 - (d * d) / 50
+                # Bell-shaped distance preference centered at 7m — quick lay-off range.
+                dist_pref = -((d - 7.0) ** 2) / 8.0
+                score = opp_d * 1.5 + min(advance, 8) * 0.3 + dist_pref
                 if score > best_score:
                     best_score = score
                     best_mate = mate
@@ -868,7 +1089,7 @@ def _reactive_behaviors(state: GameState, dt: float) -> None:
 
     # ── Rule 4: CLOSE DOWN — defenders mark the carrier when they're the nearest opponent ──
     if carrier and not carrier.charging_action:
-        opps = state.opponents(carrier)
+        opps = [o for o in state.opponents(carrier) if not o.red_card]
         if opps:
             nearest_opp, d = _nearest(carrier, opps)
             if nearest_opp and nearest_opp.role != "GK" and d < 6.0 and not nearest_opp.charging_action:
@@ -896,6 +1117,41 @@ def _reactive_behaviors(state: GameState, dt: float) -> None:
                              max(-4.0, min(4.0, carrier.pos[1] * 0.5))]
                 gk.reactive_override = "gk_step_out"
 
+    # ── Rule 6: SHORT-PASS SUPPORT ──
+    # Pull the 2 nearest non-GK teammates of the carrier into a 7-9m support
+    # orbit so the carrier actually has short pass options. Without this the
+    # base formation spaces players ~14-22m apart and every pass becomes a
+    # mid-to-long ball.
+    if carrier and not carrier.charging_action:
+        mates = [m for m in state.teammates(carrier)
+                 if m.role != "GK" and not m.red_card and not m.charging_action]
+        # Sort by current distance to carrier; closest 2 become support runners.
+        mates.sort(key=lambda m: math.hypot(
+            m.pos[0] - carrier.pos[0], m.pos[1] - carrier.pos[1]))
+        for i, m in enumerate(mates[:2]):
+            d = math.hypot(m.pos[0] - carrier.pos[0], m.pos[1] - carrier.pos[1])
+            # Already in the sweet spot — leave alone.
+            if 5.5 <= d <= 9.5:
+                continue
+            # Don't override an active shoot/pass intent.
+            intent_action = (m.last_intent or {}).get("action", "")
+            if intent_action in ("shoot", "pass", "through_pass", "cross", "long_ball"):
+                continue
+            # Place support spot ~8m from carrier, biased to the player's natural side
+            # (above/below carrier in z), with a forward push for attackers.
+            dir_x = 1 if carrier.team == "home" else -1
+            offset_z = 4.5 if (i == 0) else -4.5  # one each side of carrier
+            role_fwd = {"FW": 4.0, "LW": 3.5, "RW": 3.5, "AM": 2.5,
+                        "CM": 0.5, "DM": -1.0, "MF": 1.0,
+                        "LB": -1.5, "RB": -1.5, "CB": -2.5}.get(m.role, 0.5)
+            tx = carrier.pos[0] + dir_x * role_fwd
+            tz = carrier.pos[1] + offset_z
+            # Clamp to pitch
+            tx = max(-FIELD_W / 2 + 2, min(FIELD_W / 2 - 2, tx))
+            tz = max(-FIELD_H / 2 + 2, min(FIELD_H / 2 - 2, tz))
+            m.target = [tx, tz]
+            m.reactive_override = "support"
+
 
 def _check_possession(state: GameState) -> None:
     b = state.ball
@@ -907,6 +1163,8 @@ def _check_possession(state: GameState) -> None:
     bx, bz = b.pos[0], b.pos[2]
     best, best_d = None, float("inf")
     for p in state.all_players:
+        if p.red_card:
+            continue   # off the field, can't pick up the ball
         d = math.hypot(p.pos[0] - bx, p.pos[1] - bz)
         if d < best_d:
             best_d = d
@@ -918,6 +1176,7 @@ def _check_possession(state: GameState) -> None:
             p.has_ball = False
         b.carrier_id = best.id
         b.carrier_pickup_ts = time.time()
+        b.intended_receiver_id = None   # pass landed (or got intercepted)
         best.has_ball = True
         state.possession = best.team
 
@@ -955,7 +1214,8 @@ def _check_possession(state: GameState) -> None:
 
 
 def kick_ball(state: GameState, kicker: PlayerState,
-              target_xz: list[float], speed: float = 20.0) -> None:
+              target_xz: list[float], speed: float = 20.0,
+              intended_receiver_id: int | None = None) -> None:
     """Kick ball from kicker's position toward target [x, z].
 
     Arc height (vy) varies with distance and intent:
@@ -969,6 +1229,9 @@ def kick_ball(state: GameState, kicker: PlayerState,
     b.carrier_id = None
     b.last_kicker_id = kicker.id
     b.ignore_ms = 450
+    b.intended_receiver_id = intended_receiver_id
+    # Clear set-piece hint — once the ball has been kicked, the next phase is open play.
+    state.restart_kind = None
 
     px, pz = kicker.pos[0], kicker.pos[1]
     tx, tz = target_xz[0], target_xz[1]
@@ -1007,12 +1270,18 @@ def kick_ball(state: GameState, kicker: PlayerState,
 
 
 def check_goal(state: GameState) -> dict | None:
-    """Return goal event dict if ball entered a goal, else None."""
+    """Return goal event dict if ball entered a goal, else None.
+
+    Goal window is the narrow band 0–2.5m past the goal line. A ball that flew
+    over the bar then descended deeper than that must NOT count as a goal even
+    if it momentarily satisfies all the post/bar conditions on the way down.
+    """
     b = state.ball
     bx, by, bz = b.pos
 
     # Away goal — home team scores
-    if bx > AWAY_GOAL_X and abs(bz) < GOAL_HALF_W and 0 < by < GOAL_H:
+    if (AWAY_GOAL_X < bx < AWAY_GOAL_X + 2.5
+            and abs(bz) < GOAL_HALF_W and 0 < by < GOAL_H):
         scorer = state.player_by_id(b.last_kicker_id)
         state.score[0] += 1
         _reset_after_goal(state, "away")
@@ -1023,7 +1292,8 @@ def check_goal(state: GameState) -> dict | None:
         }
 
     # Home goal — away team scores
-    if bx < HOME_GOAL_X and abs(bz) < GOAL_HALF_W and 0 < by < GOAL_H:
+    if (HOME_GOAL_X - 2.5 < bx < HOME_GOAL_X
+            and abs(bz) < GOAL_HALF_W and 0 < by < GOAL_H):
         scorer = state.player_by_id(b.last_kicker_id)
         state.score[1] += 1
         _reset_after_goal(state, "home")
@@ -1042,6 +1312,11 @@ def _reset_after_goal(state: GameState, kickoff_team: str) -> None:
     state.ball.vel = [0.0, 0.0, 0.0]
     state.ball.carrier_id = None
     state.ball.carrier_pickup_ts = time.time()  # reset hold-timer
+    state.ball.last_kicker_id = None
+    state.ball.intended_receiver_id = None
+    state.ball.shot_outcome = None
+    state.ball.shot_player_name = None
+    state.ball.ignore_ms = 0.0
     state.possession = kickoff_team
 
     for p in state.all_players:
