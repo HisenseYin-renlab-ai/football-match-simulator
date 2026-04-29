@@ -61,8 +61,8 @@ LLM_PROVIDERS = [p.strip() for p in os.getenv(
 ).split(",") if p.strip()]
 
 # Decision intervals (wall-clock seconds between LLM refreshes for each player).
-BALL_CARRIER_INTERVAL = 3.0     # was 5.0 — ball carrier reassess more often
-OTHER_PLAYER_INTERVAL = 8.0     # was 15.0 — outfield players react faster
+BALL_CARRIER_INTERVAL = 1.0     # carrier rethinks every second — match real-game tempo
+OTHER_PLAYER_INTERVAL = 2.0     # outfield players reassess every 2s — high LLM density
 CONCURRENCY_LIMIT = 22          # fire all 22 players in parallel when needed
 
 _http_client: httpx.AsyncClient | None = None
@@ -575,6 +575,10 @@ def _gk_decision(player: PlayerState, state: GameState) -> dict:
             start_kick_charge(state, player, "pass",
                               [target_x, target_z], speed=speed, duration_ms=400,
                               target_player_id=target_player_id)
+            # GK kick counts as a long ball for cooldown purposes — keeps the rest
+            # of the team from chaining "GK punt → midfielder long ball" loops.
+            if pass_dist >= 25.0:
+                _mark_long_ball(state, player.team)
             return {
                 "action": "pass",
                 "target_pos": [round(target_x, 1), round(target_z, 1)],
@@ -661,6 +665,26 @@ def _clamp_to_formation(player: PlayerState, tx: float, tz: float) -> tuple[floa
     return tx, tz
 
 
+def _mark_long_ball(state: GameState, team: str) -> None:
+    """Record that `team` just executed a long ball — used by the cooldown check."""
+    if not hasattr(state, "_long_ball_log"):
+        state._long_ball_log = {"home": [], "away": []}
+    state._long_ball_log[team].append(time.time())
+
+
+def _count_recent_long_balls(state: GameState, team: str, window_s: float = 6.0) -> int:
+    """How many long balls the team played in the last `window_s` wall-clock seconds.
+    Wall-clock is fine here — speed_mult only stretches game time, but LLM cadence
+    is wall-clock too, so the bias loop we're breaking lives in wall-clock space."""
+    log = getattr(state, "_long_ball_log", None)
+    if not log:
+        return 0
+    now = time.time()
+    fresh = [t for t in log.get(team, []) if now - t <= window_s]
+    log[team] = fresh  # prune
+    return len(fresh)
+
+
 def _apply_decision(player: PlayerState, decision: dict, state: GameState, source: str = "LLM") -> None:
     from .physics import start_kick_charge, resolve_shot
 
@@ -718,7 +742,7 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
             dur_ms = 220.0 + min(280.0, pass_dist * 5.0)
             start_kick_charge(state, player, "pass", lead, speed, dur_ms,
                               target_player_id=target.id)
-            state.add_event(f"{player.name_zh} 准备传球 → {target.name_zh}")
+            state.add_event(f"{player.name_zh} 传球 → {target.name_zh}")
 
     elif action in ("move", "dribble", "position"):
         pos = decision.get("target_pos")
@@ -795,7 +819,7 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
             speed = 18.0 + passing * 7.0
             start_kick_charge(state, player, "pass", lead, speed, duration_ms=320,
                               target_player_id=target.id)
-            state.add_event(f"{player.name_zh} 直塞 → {target.name_zh}")
+            state.add_event(f"{player.name_zh} 传球 → {target.name_zh}")
 
     elif action == "cross" and player.has_ball and not player.charging_action:
         # Cross from a wing into the box — high arc, central target.
@@ -815,7 +839,7 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
                 speed = 15.0 + passing * 6.0
                 start_kick_charge(state, player, "pass", lead, speed, duration_ms=260,
                                   target_player_id=short_target.id)
-                state.add_event(f"{player.name_zh} 短传 → {short_target.name_zh}")
+                state.add_event(f"{player.name_zh} 传球 → {short_target.name_zh}")
                 player.action = "pass"  # reflect actual execution to frontend
         else:
             passing = player.stats.get("passing", 70) / 100.0
@@ -824,22 +848,21 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
             speed = 16.0 + passing * 4.0
             start_kick_charge(state, player, "pass", [target_x, target_z], speed,
                               duration_ms=400)
-            state.add_event(f"{player.name_zh} 边路传中")
+            state.add_event(f"{player.name_zh} 传球")
 
     elif action == "long_ball" and player.has_ball and not player.charging_action:
-        # Long-range switch / counterattack ball. Should ONLY be used when:
-        #   - kicker is a GK or defender taking goal kick / clearance, OR
-        #   - the picked target is genuinely 25m+ away (real long ball)
-        # Otherwise it's the LLM abusing this action — demote to a normal pass.
         target_name = decision.get("target_player", "")
         target = state.player_by_name(target_name, player.team) or _pick_advanced_mate(player, state)
         is_set_piece = state.restart_kind in ("goalkick", "freekick")
         is_keeper = player.role == "GK"
+        # 防长传暴走：同一队 6 秒内已经发过长传 → 这次强制 demote 到短传
+        recent_long_in_team = _count_recent_long_balls(state, player.team, window_s=6.0)
+        cooldown_active = recent_long_in_team >= 1 and not is_set_piece and not is_keeper
         if target:
             tdist = math.hypot(target.pos[0] - player.pos[0], target.pos[1] - player.pos[1])
             qualifies_as_long = (tdist >= 25.0) or is_set_piece or is_keeper
-            if not qualifies_as_long:
-                # LLM picked someone too close for a "long ball" — fall back to short pass.
+            if cooldown_active or not qualifies_as_long:
+                # 距离不够、或本队已经在频繁长传 → 短传
                 short_target = _pick_pass_target(player, state, max_distance=16.0)
                 if short_target:
                     passing = player.stats.get("passing", 70) / 100.0
@@ -847,14 +870,12 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
                     speed = 15.0 + passing * 6.0
                     start_kick_charge(state, player, "pass", lead, speed, duration_ms=260,
                                       target_player_id=short_target.id)
-                    state.add_event(f"{player.name_zh} 短传 → {short_target.name_zh}")
-                    player.action = "pass"  # reflect actual execution to frontend
-                target = None  # consumed
+                    state.add_event(f"{player.name_zh} 传球 → {short_target.name_zh}")
+                    player.action = "pass"
+                target = None
             else:
                 passing = player.stats.get("passing", 70) / 100.0
-                # Cap delivery distance so we don't see 50m bombs every possession.
                 if tdist > 45.0:
-                    # Aim partway toward target instead
                     ratio = 45.0 / tdist
                     lead = [player.pos[0] + (target.pos[0] - player.pos[0]) * ratio,
                             player.pos[1] + (target.pos[1] - player.pos[1]) * ratio]
@@ -863,7 +884,8 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
                 speed = 22.0 + passing * 6.0
                 start_kick_charge(state, player, "pass", lead, speed, duration_ms=500,
                                   target_player_id=target.id)
-                state.add_event(f"{player.name_zh} 长传 → {target.name_zh}")
+                state.add_event(f"{player.name_zh} 传球 → {target.name_zh}")
+                _mark_long_ball(state, player.team)
 
     elif action == "shield":
         # Hold the ball, face the nearest opponent. Don't move much.
@@ -934,15 +956,28 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
 
 
 def _pick_advanced_mate(player: PlayerState, state: GameState) -> PlayerState | None:
-    """Pick the most advanced (toward attacking goal) outfield teammate.
-    Used only for long_ball — the rare deliberate switch-of-play action.
-    For normal passes use _pick_pass_target."""
+    """Pick the most advanced outfield teammate within a sensible long-ball range.
+    Caps at 30m so we don't see 38m+ punt-balls every possession; falls back to
+    the nearest forward teammate if everyone is out of range."""
     dir_x = 1 if player.team == "home" else -1
-    mates = [m for m in state.teammates(player) if m.role != "GK"]
-    if not mates:
+    in_range: list[PlayerState] = []
+    fallbacks: list[PlayerState] = []
+    for m in state.teammates(player):
+        if m.role == "GK" or m.red_card:
+            continue
+        forward = (m.pos[0] - player.pos[0]) * dir_x
+        if forward < 5.0:
+            continue
+        d = math.hypot(m.pos[0] - player.pos[0], m.pos[1] - player.pos[1])
+        if 18.0 <= d <= 30.0:
+            in_range.append(m)
+        elif d < 18.0:
+            fallbacks.append(m)
+    pool = in_range or fallbacks
+    if not pool:
         return None
-    mates.sort(key=lambda m: m.pos[0] * dir_x, reverse=True)
-    return mates[0]
+    pool.sort(key=lambda m: m.pos[0] * dir_x, reverse=True)
+    return pool[0]
 
 
 def _pick_pass_target(player: PlayerState, state: GameState,

@@ -540,25 +540,73 @@ def _update_players(state: GameState, dt: float) -> None:
         else:
             p.stamina = min(100.0, p.stamina + 0.50 * sim_dt)
 
-        if dist > 0.12:
-            spd = player_speed(p)
-            # ── PRESSURE SLOWDOWN ──
-            # Carrier slows when an opponent is within 2m (closer = slower).
-            if p.has_ball:
-                nearest_opp_d = float("inf")
-                for opp in state.all_players:
-                    if opp.team == p.team or opp.role == "GK":
-                        continue
-                    d = math.hypot(opp.pos[0] - p.pos[0], opp.pos[1] - p.pos[1])
-                    if d < nearest_opp_d:
-                        nearest_opp_d = d
-                if nearest_opp_d < 2.0:
-                    # 0.7x at 0m, 1.0x at 2m
-                    spd *= 0.7 + 0.3 * (nearest_opp_d / 2.0)
+        # ── Inertia-based velocity model ──
+        # Real players accelerate ~3-4 m/s² and brake faster than they accelerate.
+        # Sharp turns require slowing down first. We compute a desired velocity
+        # toward the target, then move the actual velocity toward it with a hard
+        # acceleration cap. This eliminates the "robotic instant-turn" look.
+        spd = player_speed(p)
 
-            step = min(dist, spd * dt)
-            p.pos[0] += (dx / dist) * step
-            p.pos[1] += (dz / dist) * step
+        # Pressure slowdown for the carrier
+        if p.has_ball:
+            nearest_opp_d = float("inf")
+            for opp in state.all_players:
+                if opp.team == p.team or opp.role == "GK":
+                    continue
+                d = math.hypot(opp.pos[0] - p.pos[0], opp.pos[1] - p.pos[1])
+                if d < nearest_opp_d:
+                    nearest_opp_d = d
+            if nearest_opp_d < 2.0:
+                spd *= 0.7 + 0.3 * (nearest_opp_d / 2.0)
+
+        # Desired velocity: toward target, magnitude scaled by remaining distance.
+        # If close to target (< 0.6m), ramp velocity down so they decelerate into spot.
+        if dist > 0.12:
+            arrive_factor = min(1.0, dist / 1.2)        # ramp 0→1 within last 1.2m
+            desired_vx = (dx / dist) * spd * arrive_factor
+            desired_vz = (dz / dist) * spd * arrive_factor
+        else:
+            desired_vx = 0.0
+            desired_vz = 0.0
+
+        # Acceleration cap (m/s²). Brake faster (1.6x) than accelerate — real players
+        # decelerate quicker than they speed up. Reverse direction = even faster brake.
+        cur_vx, cur_vz = p.vel[0], p.vel[1]
+        dvx = desired_vx - cur_vx
+        dvz = desired_vz - cur_vz
+        dv_mag = math.hypot(dvx, dvz)
+
+        if dv_mag > 1e-4:
+            # Detect direction reversal: if desired velocity is opposite current, brake hard
+            cur_speed = math.hypot(cur_vx, cur_vz)
+            des_speed = math.hypot(desired_vx, desired_vz)
+            dot = (cur_vx * desired_vx + cur_vz * desired_vz)
+            is_reversing = (cur_speed > 1.5 and des_speed > 0.5 and dot < 0)
+            base_accel = 18.0 if is_reversing else (8.0 if des_speed > cur_speed else 13.0)
+            max_dv = base_accel * dt
+            if dv_mag <= max_dv:
+                p.vel[0] = desired_vx
+                p.vel[1] = desired_vz
+            else:
+                k = max_dv / dv_mag
+                p.vel[0] = cur_vx + dvx * k
+                p.vel[1] = cur_vz + dvz * k
+
+        # Apply velocity, cap at player_speed (safety — desired_v already capped)
+        v_mag = math.hypot(p.vel[0], p.vel[1])
+        if v_mag > spd:
+            p.vel[0] *= spd / v_mag
+            p.vel[1] *= spd / v_mag
+
+        p.pos[0] += p.vel[0] * dt
+        p.pos[1] += p.vel[1] * dt
+
+        # ── Hard pitch boundary clamp ──
+        BOUNDARY_MARGIN = 1.0
+        p.pos[0] = max(-FIELD_W / 2 - BOUNDARY_MARGIN,
+                       min( FIELD_W / 2 + BOUNDARY_MARGIN, p.pos[0]))
+        p.pos[1] = max(-FIELD_H / 2 - BOUNDARY_MARGIN,
+                       min( FIELD_H / 2 + BOUNDARY_MARGIN, p.pos[1]))
 
 
 # ─────────────────────────── Shot resolution ────────────────────────────

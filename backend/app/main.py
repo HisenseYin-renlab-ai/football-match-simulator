@@ -45,6 +45,10 @@ class GameStartRequest(BaseModel):
     away_team_id: int
 
 
+class GameSpeedRequest(BaseModel):
+    speed_mult: float
+
+
 # ─── startup ────────────────────────────────────────────────────────────────
 
 @app.on_event("startup")
@@ -192,6 +196,18 @@ async def game_start(req: GameStartRequest) -> dict:
 async def game_stop(match_id: str) -> dict:
     await stop_game(match_id)
     return {"match_id": match_id, "stopped": True}
+
+
+@app.post("/game/{match_id}/speed")
+async def game_speed(match_id: str, req: GameSpeedRequest) -> dict:
+    state = games.get(match_id)
+    if state is None:
+        raise HTTPException(404, f"match {match_id} not running")
+    # Clamp: below 1× is pointless (server tick is 50ms wall-clock anyway);
+    # above 8× the LLM decision cadence (0.5s wall) can't keep up.
+    s = max(0.5, min(8.0, float(req.speed_mult)))
+    state.speed_mult = s
+    return {"match_id": match_id, "speed_mult": s}
 
 
 @app.websocket("/ws/game/{match_id}")

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Football Match Simulator — 3D</title>
+  <title>Ren_lab — Football Tactical Theater</title>
   <style>
     :root { --bg:#07101a; --panel:rgba(22,27,34,0.9); --ink:#e6edf3; --muted:#8b949e; --accent:#3fb950; }
     * { box-sizing: border-box; }
@@ -309,14 +309,50 @@
 
     .reel-nav {
       bottom: 60px; left: 50%; transform: translateX(-50%);
-      display: none; gap: 10px; align-items: center;
-      background: rgba(0,0,0,0.78); padding: 8px 16px;
+      display: none; flex-direction: column; gap: 6px; align-items: stretch;
+      background: rgba(0,0,0,0.82); padding: 8px 14px 10px;
       border-radius: 10px; border: 1px solid #30363d;
       backdrop-filter: blur(6px); pointer-events: auto;
+      min-width: 560px; max-width: 88vw;
     }
     .reel-nav.show { display: flex; }
-    .reel-nav button { padding: 5px 12px; font-size: 13px; }
+    .reel-nav button { padding: 4px 10px; font-size: 13px; }
     .reel-nav .clip-idx { font-size: 12px; color: var(--muted); min-width: 50px; text-align: center; }
+    .reel-nav .row { display: flex; gap: 8px; align-items: center; justify-content: center; }
+    .reel-nav .speed-row { gap: 4px; font-size: 11px; color: var(--muted); }
+    .reel-nav .speed-row button { padding: 2px 7px; font-size: 11px; min-width: 32px; }
+    .reel-nav .speed-row button.active { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+    .reel-nav .t-readout { font-family: monospace; font-size: 11px; color: var(--muted); min-width: 96px; text-align: center; }
+
+    /* progress scrubber for playback */
+    .scrub-wrap {
+      position: relative; height: 22px; flex: 1;
+      display: flex; align-items: center; cursor: pointer;
+      user-select: none;
+    }
+    .scrub-track {
+      position: relative; width: 100%; height: 6px;
+      background: #20262e; border-radius: 3px; overflow: visible;
+    }
+    .scrub-fill {
+      position: absolute; left: 0; top: 0; height: 100%;
+      background: linear-gradient(90deg,#1f6feb,#79c0ff);
+      border-radius: 3px; pointer-events: none;
+    }
+    .scrub-handle {
+      position: absolute; top: 50%; width: 12px; height: 12px;
+      background: #fff; border-radius: 50%;
+      transform: translate(-50%, -50%); pointer-events: none;
+      box-shadow: 0 0 4px rgba(0,0,0,0.6);
+    }
+    .scrub-mark {
+      position: absolute; top: 50%; transform: translate(-50%,-50%);
+      width: 8px; height: 8px; border-radius: 50%;
+      pointer-events: none; border: 1px solid rgba(0,0,0,0.7);
+    }
+    .scrub-mark.goal-home { background: #ffc72c; }
+    .scrub-mark.goal-away { background: #ff7b72; }
+    .scrub-mark.card      { background: #d29922; }
 
     .mode-badge {
       top: 108px; left: 12px;
@@ -623,13 +659,13 @@
         <div class="intro-name" id="intro-away-name">客队</div>
       </div>
     </div>
-    <div class="intro-stadium">Ren—lab Stadium · Live</div>
+    <div class="intro-stadium">Ren_lab Stadium · Live</div>
   </div>
   <div id="thoughts-container" style="position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:5;"></div>
   <div id="ai-badge" class="hud">🤖 LLM 模式</div>
 
   <div class="hud top-bar">
-    <h1>⚽ 3D 足球比赛模拟器</h1>
+    <h1 style="font-weight:800;letter-spacing:1px;"><span style="color:#FFC72C;">Ren_lab</span> <span style="color:#cfd5e0;font-weight:500;font-size:12px;letter-spacing:2px;margin-left:6px;">⚽ FOOTBALL TACTICAL THEATER</span></h1>
     <div class="controls">
       <label>主队 <select id="home-team"></select></label>
       <span style="opacity:.5">vs</span>
@@ -643,9 +679,10 @@
       <label style="color:var(--muted);font-size:12px;">速度
         <select id="speed-select">
           <option value="1">1x</option>
-          <option value="3">3x</option>
+          <option value="2">2x</option>
+          <option value="4">4x</option>
           <option value="6" selected>6x</option>
-          <option value="12">12x</option>
+          <option value="8">8x</option>
         </select>
       </label>
     </div>
@@ -708,10 +745,29 @@
   <div class="hud banner" id="banner"></div>
   <div class="hud reel-label" id="reel-label"></div>
   <div class="hud reel-nav" id="reel-nav">
-    <button id="btn-prev-clip">◀</button>
-    <span class="clip-idx" id="clip-idx">1 / 1</span>
-    <button id="btn-next-clip">▶</button>
-    <button id="btn-exit-reel" style="margin-left:6px;color:#ff7b72;">✕ 退出</button>
+    <div class="row">
+      <button id="btn-prev-clip" title="上一段">◀</button>
+      <button id="btn-pause-playback" title="暂停/播放 (空格)">⏸</button>
+      <button id="btn-next-clip" title="下一段">▶</button>
+      <span class="clip-idx" id="clip-idx">1 / 1</span>
+      <div class="scrub-wrap" id="scrub-wrap">
+        <div class="scrub-track">
+          <div class="scrub-fill" id="scrub-fill"></div>
+          <div class="scrub-handle" id="scrub-handle" style="left:0%"></div>
+        </div>
+      </div>
+      <span class="t-readout" id="playback-readout">00:00 / 00:00</span>
+      <button id="btn-exit-reel" style="margin-left:6px;color:#ff7b72;">✕ 退出</button>
+    </div>
+    <div class="row speed-row">
+      <span>速度</span>
+      <button data-spd="0.25">0.25×</button>
+      <button data-spd="0.5">0.5×</button>
+      <button data-spd="1">1×</button>
+      <button data-spd="2">2×</button>
+      <button data-spd="4" class="active">4×</button>
+      <button data-spd="8">8×</button>
+    </div>
   </div>
   <div class="hud mode-badge" id="mode-badge">回放模式</div>
 
@@ -736,8 +792,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const API_BASE = "http://127.0.0.1:8765";
 
 // ───────────────────────── Render mode ─────────────────────────
-// SIMPLE: gfootball-style — capsule bodies, no bloom, stripped stadium. Fast (60 FPS target).
-// DETAILED: full GLB characters + bloom + crowd. Pretty but heavy. Kept for future use.
+// gfootball-style 胶囊体小人 + 手写跑步/踢球动画。球衣按 kit.shirt 染色分队。
 const SIMPLE_RENDER = true;
 
 // ───────────────────────── Field dimensions (metres) ─────────────────────────
@@ -777,39 +832,65 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.shadowMap.enabled = false;     // was true — saves a full re-render per frame
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.15;
+renderer.toneMappingExposure = 1.05;
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x060c18);
-scene.fog = new THREE.Fog(0x060c18, 160, 310);
+// ── Daytime sky: vertical gradient from deep azure top → warm horizon haze ──
+function _makeSkyTexture() {
+  const c = document.createElement('canvas');
+  c.width = 16; c.height = 512;
+  const g = c.getContext('2d');
+  const grad = g.createLinearGradient(0, 0, 0, c.height);
+  grad.addColorStop(0.00, '#3D7DD0');   // deep zenith blue
+  grad.addColorStop(0.45, '#7AB6E8');   // mid sky
+  grad.addColorStop(0.78, '#C8DDF0');   // pale near horizon
+  grad.addColorStop(0.92, '#E8E2D2');   // warm horizon haze
+  grad.addColorStop(1.00, '#D5CCB4');   // sand-coloured ground bounce
+  g.fillStyle = grad; g.fillRect(0, 0, c.width, c.height);
+  // sparse high-altitude wisps
+  for (let i = 0; i < 30; i++) {
+    const y = 30 + Math.random() * 220;
+    const a = 0.04 + Math.random() * 0.06;
+    g.fillStyle = `rgba(255,255,255,${a})`;
+    g.fillRect(0, y, c.width, 2 + Math.random() * 3);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.mapping = THREE.EquirectangularReflectionMapping;
+  return tex;
+}
+const _skyTex = _makeSkyTexture();
+scene.background = _skyTex;
+scene.fog = new THREE.Fog(0xC8DDF0, 180, 360);
 
 const camera = new THREE.PerspectiveCamera(45, innerWidth/innerHeight, 0.1, 500);
-camera.position.set(0, 50, 90);
-camera.lookAt(0, 0, 0);
+camera.position.set(0, 38, 85);
+camera.lookAt(0, 4, 0);
 
-// EffectComposer with Bloom
+// ── Composer: minimal post — small bloom only on highlights, no DoF (TV-style daytime) ──
 const composer = new EffectComposer(renderer);
 composer.addPass(new RenderPass(scene, camera));
 const bloomPass = new UnrealBloomPass(
   new THREE.Vector2(innerWidth, innerHeight),
-  0.65,   // strength
-  0.55,   // radius
-  0.80    // threshold
+  0.18,   // strength — barely-there bloom, just for the white lines
+  0.4,    // radius
+  0.92    // threshold — only the brightest pixels participate
 );
 composer.addPass(bloomPass);
 composer.addPass(new OutputPass());
 
-// Very dim hemi (sky colour only — floodlights do the real work)
-const hemi = new THREE.HemisphereLight(0x1a2a3a, 0x081208, 0.18);
+// ── Daytime lighting: bright hemi (sky/ground) + warm sun overhead ──
+const hemi = new THREE.HemisphereLight(0xBADDF6, 0x6E7C5A, 0.95);
 scene.add(hemi);
-// Moonlight: almost off, just keeps deep-shadows from being pure black
-const sun = new THREE.DirectionalLight(0x5566aa, 0.12);
-sun.position.set(40, 80, 30);
+// Sun: warm-white directional from upper-left, casts subtle long shadows
+const sun = new THREE.DirectionalLight(0xFFF1D6, 1.55);
+sun.position.set(60, 110, 40);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-sun.shadow.camera.left = -70; sun.shadow.camera.right = 70;
-sun.shadow.camera.top  =  50; sun.shadow.camera.bottom = -50;
-sun.shadow.camera.near =  20; sun.shadow.camera.far    = 200;
+sun.shadow.camera.left = -80; sun.shadow.camera.right = 80;
+sun.shadow.camera.top  =  60; sun.shadow.camera.bottom = -60;
+sun.shadow.camera.near =  20; sun.shadow.camera.far    = 220;
+sun.shadow.bias = -0.0005;
 scene.add(sun);
 
 // ───────────────────────── Pitch ─────────────────────────
@@ -818,25 +899,25 @@ function makePitchTexture() {
   c.width = 2048; c.height = 1200;
   const g = c.getContext('2d');
   const stripes = 14;
-  // Night-stadium colours: more saturated under floodlights
+  // Daytime stadium grass — bright, saturated, real-world stripe pattern
   for (let i = 0; i < stripes; i++) {
-    g.fillStyle = i % 2 ? '#2e9955' : '#237a42';
+    g.fillStyle = i % 2 ? '#4FB370' : '#3A9A56';
     g.fillRect(0, i * (c.height / stripes), c.width, c.height / stripes + 1);
   }
-  // Subtle horizontal mowing lines (lighter band at top of each stripe)
+  // Horizontal mowing lines (lighter band at top of each stripe)
   for (let i = 0; i < stripes; i++) {
     const y = i * (c.height / stripes);
-    g.fillStyle = 'rgba(255,255,255,0.045)';
+    g.fillStyle = 'rgba(255,255,255,0.07)';
     g.fillRect(0, y, c.width, 6);
   }
-  // Grass noise
-  for (let i = 0; i < 5000; i++) {
-    g.fillStyle = `rgba(0,0,0,${Math.random() * 0.05})`;
+  // Subtle grass detail noise
+  for (let i = 0; i < 4500; i++) {
+    g.fillStyle = `rgba(0,0,0,${Math.random() * 0.04})`;
     g.fillRect(Math.random() * c.width, Math.random() * c.height, 2, 2);
   }
-  // Subtle highlight dots (dew / wet grass under lights)
-  for (let i = 0; i < 800; i++) {
-    g.fillStyle = `rgba(255,255,255,${0.04 + Math.random() * 0.06})`;
+  // Sun-lit highlights — short specular flashes on grass blades
+  for (let i = 0; i < 1100; i++) {
+    g.fillStyle = `rgba(255,255,235,${0.05 + Math.random() * 0.08})`;
     g.fillRect(Math.random() * c.width, Math.random() * c.height, 1, 1);
   }
   const tx = new THREE.CanvasTexture(c);
@@ -928,41 +1009,220 @@ function makeGoal(xSign) {
 }
 makeGoal(-1); makeGoal(1);
 
-// ───────────────────────── Stadium (World Cup atmosphere) ─────────────────────────
+// ───────────────────────── Stadium — daytime, full house ─────────────────────────
 function makeCrowdTexture() {
+  // Smaller canvas → larger texels in world space → individual fans actually visible
+  // from broadcast camera distance.
   const c = document.createElement('canvas');
   c.width = 1024; c.height = 256;
   const g = c.getContext('2d');
-  // base: dark muted blue-grey
+  // Darker concrete tier base so spectators pop
   const grad = g.createLinearGradient(0, 0, 0, c.height);
-  grad.addColorStop(0, '#2a3040'); grad.addColorStop(1, '#1a1e2c');
+  grad.addColorStop(0, '#5C6470'); grad.addColorStop(1, '#373C46');
   g.fillStyle = grad; g.fillRect(0, 0, c.width, c.height);
-  // subtle tiered banding (suggest seating rows)
-  for (let y = 0; y < c.height; y += 14) {
-    g.fillStyle = 'rgba(0,0,0,0.28)';
-    g.fillRect(0, y, c.width, 2);
+  // Tiered seating bands — darker, more pronounced
+  for (let y = 0; y < c.height; y += 10) {
+    g.fillStyle = 'rgba(0,0,0,0.32)';
+    g.fillRect(0, y, c.width, 1);
   }
-  // subtle crowd: small muted dots (fewer, less saturated)
-  const colors = ['#4a5060','#5a4a38','#706a60','#c4a870','#a0603a','#5c3a20','#dadce0','#88494a'];
-  for (let i = 0; i < 4500; i++) {
-    const x = Math.random() * c.width;
-    const y = Math.random() * c.height;
-    g.fillStyle = colors[Math.floor(Math.random() * colors.length)];
-    g.globalAlpha = 0.5 + Math.random() * 0.4;
-    g.fillRect(x, y, 2, 2);
+  // ── Densely pack the seating area ──
+  const shirts = [
+    '#F0EAD5','#D4CDB5','#5A6B82','#2D3D58','#7C2E2B','#A04444',
+    '#3F6D9D','#6E8AA8','#2E5C32','#5C7C42','#8C6B36','#B89B5C',
+    '#8E6E8B','#5A4A6A','#252A33','#9A8E80','#C9A067','#E8DDC0',
+    '#3B4660','#7B5C3E','#B2664C','#8FA0B6','#3C5E48','#A8693C',
+    '#FFFFFF','#FFFFFF','#E8E0D0','#EFEAD8',
+  ];
+  const SEAT = 4;
+  for (let y = 6; y < c.height - 6; y += SEAT + 1) {
+    for (let x = 0; x < c.width; x += SEAT + 1) {
+      if (Math.random() < 0.92) {
+        g.fillStyle = shirts[(Math.random() * shirts.length) | 0];
+        g.globalAlpha = 0.92 + Math.random() * 0.08;
+        g.fillRect(x, y, SEAT, SEAT);
+      }
+    }
   }
-  // scatter a handful of bright team-colour dots (flags held by fans)
-  g.globalAlpha = 0.9;
-  for (let i = 0; i < 180; i++) {
-    g.fillStyle = Math.random() < 0.5 ? '#FF6B00' : '#C60B1E';
-    const x = Math.random() * c.width;
-    const y = Math.random() * c.height;
-    g.fillRect(x, y, 3, 3);
+  // Heads
+  const skins = ['#D9B48A','#C29772','#A07654','#7E5235','#5C3820','#EBCFB5'];
+  g.globalAlpha = 0.95;
+  for (let y = 7; y < c.height - 6; y += SEAT + 1) {
+    for (let x = 1; x < c.width; x += SEAT + 1) {
+      if (Math.random() < 0.70) {
+        g.fillStyle = skins[(Math.random() * skins.length) | 0];
+        g.fillRect(x, y - 2, 2, 2);
+      }
+    }
   }
+  // Supporter flag dots
+  const flagPalette = ['#75AADB','#FFFFFF','#0055A4','#EF4135','#FEDF00','#009C3B','#C60B1E'];
   g.globalAlpha = 1.0;
+  for (let i = 0; i < 480; i++) {
+    g.fillStyle = flagPalette[(Math.random() * flagPalette.length) | 0];
+    g.fillRect(Math.random() * c.width, Math.random() * c.height, 5, 4);
+  }
+
   const tx = new THREE.CanvasTexture(c);
   tx.colorSpace = THREE.SRGBColorSpace;
-  tx.wrapS = THREE.RepeatWrapping; tx.repeat.x = 3;
+  tx.wrapS = THREE.RepeatWrapping; tx.repeat.x = 2;
+  tx.minFilter = THREE.LinearFilter;
+  tx.magFilter = THREE.NearestFilter;
+  return tx;
+}
+
+// Big stand-front TIFO. Every long surface gets one giant designed banner instead
+// of dozens of tiny posters — reads cleanly from the broadcast camera and gives
+// each side of the stadium its own identity.
+function makeTifoTexture(theme) {
+  const c = document.createElement('canvas');
+  c.width = 2048; c.height = 384;
+  const g = c.getContext('2d');
+
+  const hexToRgb = (h) => {
+    const x = h.replace('#', '');
+    return [parseInt(x.slice(0,2),16), parseInt(x.slice(2,4),16), parseInt(x.slice(4,6),16)];
+  };
+  const rgba = (h, a) => { const [r,gg,b] = hexToRgb(h); return `rgba(${r},${gg},${b},${a})`; };
+
+  // Vertical gradient base — TIFOs always have a strong color field
+  const grad = g.createLinearGradient(0, 0, 0, c.height);
+  grad.addColorStop(0, theme.bg1);
+  grad.addColorStop(1, theme.bg2);
+  g.fillStyle = grad; g.fillRect(0, 0, c.width, c.height);
+
+  // Diagonal accent stripe — sweeps across, dynamic feel like a real banner
+  g.save();
+  g.translate(c.width / 2, c.height / 2);
+  g.rotate(-Math.PI / 14);
+  g.fillStyle = rgba(theme.accent, 0.22);
+  g.fillRect(-c.width, -28, c.width * 2, 56);
+  g.fillStyle = rgba(theme.accent, 0.14);
+  g.fillRect(-c.width, -70, c.width * 2, 14);
+  g.fillRect(-c.width,  56, c.width * 2, 14);
+  g.restore();
+
+  // Giant icon centered — provides a focal "logo" on each TIFO
+  const iconCX = c.width / 2;
+  const iconCY = c.height / 2 - 14;
+  const iconR = 130;
+  g.save();
+  if (theme.icon === 'trophy') {
+    // Stylised trophy silhouette
+    g.fillStyle = theme.accent;
+    g.beginPath();
+    g.moveTo(iconCX - 70, iconCY - 90);
+    g.lineTo(iconCX + 70, iconCY - 90);
+    g.lineTo(iconCX + 56, iconCY + 10);
+    g.lineTo(iconCX - 56, iconCY + 10);
+    g.closePath(); g.fill();
+    g.fillRect(iconCX - 24, iconCY + 10, 48, 30);
+    g.fillRect(iconCX - 56, iconCY + 40, 112, 16);
+    // Handles
+    g.beginPath();
+    g.arc(iconCX - 78, iconCY - 50, 22, Math.PI * 0.5, Math.PI * 1.5, false);
+    g.lineWidth = 12; g.strokeStyle = theme.accent; g.stroke();
+    g.beginPath();
+    g.arc(iconCX + 78, iconCY - 50, 22, Math.PI * 1.5, Math.PI * 0.5, false);
+    g.stroke();
+  } else if (theme.icon === 'star') {
+    // 5-pointed star
+    g.fillStyle = theme.accent;
+    g.beginPath();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 === 0 ? iconR : iconR * 0.5;
+      const a = -Math.PI / 2 + i * Math.PI / 5;
+      const x = iconCX + Math.cos(a) * r;
+      const y = iconCY + Math.sin(a) * r;
+      if (i === 0) g.moveTo(x, y); else g.lineTo(x, y);
+    }
+    g.closePath(); g.fill();
+  } else if (theme.icon === 'shield') {
+    // Crest-like shield
+    g.fillStyle = theme.accent;
+    g.beginPath();
+    g.moveTo(iconCX - 90, iconCY - 100);
+    g.lineTo(iconCX + 90, iconCY - 100);
+    g.lineTo(iconCX + 90, iconCY + 30);
+    g.quadraticCurveTo(iconCX + 90, iconCY + 110, iconCX, iconCY + 130);
+    g.quadraticCurveTo(iconCX - 90, iconCY + 110, iconCX - 90, iconCY + 30);
+    g.closePath(); g.fill();
+    g.fillStyle = theme.bg1;
+    g.font = 'bold 90px "Helvetica Neue", sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(theme.shieldText || '★', iconCX, iconCY + 16);
+  }
+  g.restore();
+
+  // Repeat main slogan along left & right thirds (like real TIFOs that span 100m)
+  const drawSlogan = (cx) => {
+    g.fillStyle = theme.text;
+    g.font = `900 ${Math.round(c.height * 0.30)}px "Helvetica Neue", sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(theme.main, cx, c.height / 2 - 30);
+    g.font = `bold ${Math.round(c.height * 0.10)}px "Helvetica Neue", sans-serif`;
+    g.fillStyle = rgba(theme.text, 0.85);
+    g.fillText(theme.sub, cx, c.height / 2 + 80);
+  };
+  drawSlogan(c.width * 0.22);
+  drawSlogan(c.width * 0.78);
+
+  // Top + bottom thin stripes — finishing touch
+  g.fillStyle = rgba(theme.accent, 0.9);
+  g.fillRect(0, 0, c.width, 6);
+  g.fillRect(0, c.height - 6, c.width, 6);
+
+  const tx = new THREE.CanvasTexture(c);
+  tx.colorSpace = THREE.SRGBColorSpace;
+  tx.minFilter = THREE.LinearFilter;
+  tx.magFilter = THREE.LinearFilter;
+  tx.anisotropy = 4;
+  return tx;
+}
+
+// Top-of-stand banner: "FIFA WORLD CUP 26 · USA · CAN · MEX" repeated, with
+// host-country flag stripes between segments. Used as a continuous horizontal
+// strip across the top of every stand.
+function makeWorldCup26BannerTexture() {
+  const c = document.createElement('canvas');
+  c.width = 2048; c.height = 96;
+  const g = c.getContext('2d');
+  // Deep World Cup navy
+  g.fillStyle = '#0A1F4D';
+  g.fillRect(0, 0, c.width, c.height);
+  // Subtle gradient overlay
+  const grad = g.createLinearGradient(0, 0, 0, c.height);
+  grad.addColorStop(0, 'rgba(255,255,255,0.08)'); grad.addColorStop(1, 'rgba(0,0,0,0.25)');
+  g.fillStyle = grad; g.fillRect(0, 0, c.width, c.height);
+
+  const segments = 4;
+  const segW = c.width / segments;
+  for (let i = 0; i < segments; i++) {
+    const x = i * segW;
+    // Host-country flag stripe (USA red / CAN red / MEX green-white-red mini)
+    g.fillStyle = '#B22234'; g.fillRect(x + segW * 0.04, 12, 18, c.height - 24);
+    g.fillStyle = '#FFFFFF'; g.fillRect(x + segW * 0.04 + 18, 12, 18, c.height - 24);
+    g.fillStyle = '#006847'; g.fillRect(x + segW * 0.04 + 36, 12, 18, c.height - 24);
+
+    // Main text
+    g.fillStyle = '#FFD700';
+    g.font = 'bold 44px "Helvetica Neue", sans-serif';
+    g.textAlign = 'left'; g.textBaseline = 'middle';
+    g.fillText('FIFA WORLD CUP 26', x + segW * 0.10, c.height / 2 - 4);
+
+    g.fillStyle = '#FFFFFF';
+    g.font = 'bold 22px "Helvetica Neue", sans-serif';
+    g.fillText('USA · CAN · MEX', x + segW * 0.10, c.height / 2 + 28);
+
+    // Trophy emoji-ish glyph on the right
+    g.fillStyle = '#FFD700';
+    g.font = 'bold 56px sans-serif';
+    g.textAlign = 'right';
+    g.fillText('★', x + segW - 16, c.height / 2);
+  }
+
+  const tx = new THREE.CanvasTexture(c);
+  tx.colorSpace = THREE.SRGBColorSpace;
+  tx.wrapS = THREE.RepeatWrapping; tx.repeat.x = 4;
   return tx;
 }
 
@@ -971,14 +1231,14 @@ function makeAdTexture() {
   c.width = 2048; c.height = 96;
   const g = c.getContext('2d');
   const ads = [
-    { bg: '#003087', fg: '#FFD700', text: 'FIFA WORLD CUP' },
-    { bg: '#D41921', fg: '#FFFFFF', text: 'BRASIL 2014' },
-    { bg: '#FEDF00', fg: '#009C3B', text: 'FUTEBOL' },
-    { bg: '#006341', fg: '#FFD700', text: 'JOGO BONITO' },
-    { bg: '#FFFFFF', fg: '#003087', text: 'COPA DO MUNDO' },
-    { bg: '#000000', fg: '#FEDF00', text: '★ SAMBA ★' },
-    { bg: '#009C3B', fg: '#FFFFFF', text: 'OBRIGADO BRASIL' },
-    { bg: '#E91E63', fg: '#FFFFFF', text: 'CARNAVAL' },
+    { bg: '#0A1F4D', fg: '#FFD700', text: 'FIFA WORLD CUP 26' },
+    { bg: '#B22234', fg: '#FFFFFF', text: 'UNITED 2026' },
+    { bg: '#FFFFFF', fg: '#B22234', text: 'USA · CAN · MEX' },
+    { bg: '#006847', fg: '#FFFFFF', text: 'MÉXICO 26' },
+    { bg: '#D52B1E', fg: '#FFFFFF', text: 'CANADA 26' },
+    { bg: '#FFD700', fg: '#0A1F4D', text: '★ WORLD CUP 26 ★' },
+    { bg: '#0A1F4D', fg: '#FFFFFF', text: 'KICKOFF JUNE 11' },
+    { bg: '#000000', fg: '#FFD700', text: 'REN_LAB OFFICIAL' },
   ];
   const segW = c.width / ads.length;
   ads.forEach((ad, i) => {
@@ -993,6 +1253,261 @@ function makeAdTexture() {
   tx.colorSpace = THREE.SRGBColorSpace;
   tx.wrapS = THREE.RepeatWrapping; tx.repeat.x = 2;
   return tx;
+}
+
+// 400m × 400m plaza beneath the stadium — concentric rings, radial walkways,
+// and a giant FIFA 26 logo so the area outside the stands has visual structure
+// instead of being a flat grey slab.
+function makeStadiumPlazaTexture() {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 1024;
+  const g = c.getContext('2d');
+  // Base — warm asphalt grey
+  g.fillStyle = '#8E8A82';
+  g.fillRect(0, 0, c.width, c.height);
+  // Subtle radial noise for variation
+  const speckle = g.createRadialGradient(c.width/2, c.height/2, 50, c.width/2, c.height/2, c.width * 0.7);
+  speckle.addColorStop(0, 'rgba(180,176,168,0.4)');
+  speckle.addColorStop(1, 'rgba(80,76,68,0.6)');
+  g.fillStyle = speckle; g.fillRect(0, 0, c.width, c.height);
+  // Random concrete speckle
+  for (let i = 0; i < 5000; i++) {
+    g.fillStyle = `rgba(${50 + Math.random()*120 | 0},${50 + Math.random()*120 | 0},${50 + Math.random()*120 | 0},${0.05 + Math.random() * 0.15})`;
+    g.fillRect(Math.random() * c.width, Math.random() * c.height, 2, 2);
+  }
+  const cx = c.width / 2, cy = c.height / 2;
+
+  // Inner ring (just outside the pitch outline) — stronger contrast
+  g.strokeStyle = '#3E3A33';
+  for (const r of [180, 220, 280, 340, 410, 470]) {
+    g.lineWidth = r === 220 ? 8 : 3;
+    g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+  }
+  // Lighter accent rings
+  g.strokeStyle = 'rgba(255,255,255,0.18)';
+  g.lineWidth = 2;
+  for (const r of [200, 250, 310, 380, 440]) {
+    g.beginPath(); g.arc(cx, cy, r, 0, Math.PI * 2); g.stroke();
+  }
+
+  // Radial walkways — 8 paths running outward from the bowl
+  g.strokeStyle = 'rgba(255,255,255,0.12)';
+  g.lineWidth = 14;
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + Math.PI / 16;
+    g.beginPath();
+    g.moveTo(cx + Math.cos(a) * 200, cy + Math.sin(a) * 200);
+    g.lineTo(cx + Math.cos(a) * 500, cy + Math.sin(a) * 500);
+    g.stroke();
+  }
+
+  // Big FIFA 26 logo printed on the south plaza
+  g.save();
+  g.translate(cx, cy + 380);
+  g.fillStyle = '#0A1F4D';
+  g.fillRect(-220, -70, 440, 140);
+  g.fillStyle = '#FFD700';
+  g.font = 'bold 110px "Helvetica Neue", sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('FIFA 26', 0, 0);
+  g.fillStyle = '#FFFFFF';
+  g.font = 'bold 26px "Helvetica Neue", sans-serif';
+  g.fillText('USA · CAN · MEX', 0, 56);
+  g.restore();
+
+  // Mirror big logo on the north plaza (REN_LAB)
+  g.save();
+  g.translate(cx, cy - 380);
+  g.rotate(Math.PI);
+  g.fillStyle = '#1A1A1A';
+  g.fillRect(-220, -70, 440, 140);
+  g.fillStyle = '#FFD700';
+  g.font = 'bold 110px "Helvetica Neue", sans-serif';
+  g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText('REN_LAB', 0, 0);
+  g.fillStyle = '#FFFFFF';
+  g.font = 'bold 26px "Helvetica Neue", sans-serif';
+  g.fillText('STADIUM · 2026', 0, 56);
+  g.restore();
+
+  const tx = new THREE.CanvasTexture(c);
+  tx.colorSpace = THREE.SRGBColorSpace;
+  tx.minFilter = THREE.LinearMipMapLinearFilter;
+  tx.magFilter = THREE.LinearFilter;
+  tx.anisotropy = 4;
+  return tx;
+}
+
+// Modern stadium facade — diamond-pattern lattice with a giant WC26 wordmark.
+// Used on the OUTSIDE of every stand so spectator seats no longer face outward.
+function makeOuterFacadeTexture() {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 256;
+  const g = c.getContext('2d');
+  // Brushed metal-ish dark base
+  const grad = g.createLinearGradient(0, 0, 0, c.height);
+  grad.addColorStop(0, '#2A2F3A');
+  grad.addColorStop(1, '#161A22');
+  g.fillStyle = grad; g.fillRect(0, 0, c.width, c.height);
+
+  // Diamond lattice (Allianz-Arena-ish ETFE feel)
+  const cellW = 64, cellH = 32;
+  g.strokeStyle = 'rgba(255,255,255,0.10)';
+  g.lineWidth = 2;
+  for (let y = -cellH; y < c.height + cellH; y += cellH) {
+    for (let x = -cellW; x < c.width + cellW; x += cellW) {
+      g.beginPath();
+      g.moveTo(x + cellW / 2, y);
+      g.lineTo(x + cellW, y + cellH / 2);
+      g.lineTo(x + cellW / 2, y + cellH);
+      g.lineTo(x, y + cellH / 2);
+      g.closePath();
+      g.stroke();
+    }
+  }
+  // Random lit diamonds (like LEDs on the facade)
+  const litColors = ['#FFD700', '#1F6FEB', '#79C0FF', '#FFFFFF', '#B22234', '#006847'];
+  for (let i = 0; i < 70; i++) {
+    const cx = Math.floor(Math.random() * (c.width / cellW)) * cellW + cellW / 2;
+    const cy = Math.floor(Math.random() * (c.height / cellH)) * cellH + cellH / 2;
+    g.fillStyle = litColors[(Math.random() * litColors.length) | 0];
+    g.globalAlpha = 0.35 + Math.random() * 0.5;
+    g.beginPath();
+    g.moveTo(cx, cy - cellH * 0.4);
+    g.lineTo(cx + cellW * 0.4, cy);
+    g.lineTo(cx, cy + cellH * 0.4);
+    g.lineTo(cx - cellW * 0.4, cy);
+    g.closePath();
+    g.fill();
+  }
+  g.globalAlpha = 1;
+
+  // Big repeating wordmark across the band
+  const wm = ['FIFA WORLD CUP 26', 'REN_LAB', '★', 'USA · CAN · MEX'];
+  const slots = 4;
+  const slotW = c.width / slots;
+  for (let i = 0; i < slots; i++) {
+    g.fillStyle = i % 2 === 0 ? '#FFD700' : '#FFFFFF';
+    g.font = `bold ${i % 2 === 0 ? 56 : 36}px "Helvetica Neue", sans-serif`;
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(wm[i % wm.length], i * slotW + slotW / 2, c.height / 2);
+  }
+
+  // Top + bottom accent bars (strip lights)
+  g.fillStyle = '#FFD700'; g.fillRect(0, 0, c.width, 4);
+  g.fillStyle = '#1F6FEB'; g.fillRect(0, c.height - 4, c.width, 4);
+
+  const tx = new THREE.CanvasTexture(c);
+  tx.colorSpace = THREE.SRGBColorSpace;
+  tx.wrapS = THREE.RepeatWrapping; tx.repeat.x = 2;
+  return tx;
+}
+
+function addOuterStadiumCladding() {
+  // Geometry mirrors the four stand layouts (long N/S, short W/E).
+  const standInset = 28, standH = 11, standD = 4;
+  const facadeTex = makeOuterFacadeTexture();
+  const facadeMat = new THREE.MeshLambertMaterial({
+    map: facadeTex,
+    emissiveMap: facadeTex,
+    emissive: 0x202020,
+    emissiveIntensity: 0.6,
+  });
+  // The cladding stretches the full stand width plus a small overhang, and
+  // rises just above the top banner so it's visible from outside the bowl.
+  const claddH = 14;
+  const overhang = 6;
+  const items = [
+    // North/south long stands — facade plane facing outward (z-axis)
+    { w: FIELD_W + 70 + overhang, h: claddH, x: 0, z: -FIELD_H/2 - standInset - standD/2 - 0.1, ry: Math.PI },
+    { w: FIELD_W + 70 + overhang, h: claddH, x: 0, z:  FIELD_H/2 + standInset + standD/2 + 0.1, ry: 0 },
+    // West/east short stands — facing along x-axis
+    { w: FIELD_H + 56 + overhang, h: claddH, x: -FIELD_W/2 - standInset - standD/2 - 0.1, z: 0, ry: -Math.PI/2 },
+    { w: FIELD_H + 56 + overhang, h: claddH, x:  FIELD_W/2 + standInset + standD/2 + 0.1, z: 0, ry:  Math.PI/2 },
+  ];
+  items.forEach(it => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(it.w, it.h), facadeMat.clone());
+    m.position.set(it.x, claddH / 2 + 0.5, it.z);
+    m.rotation.y = it.ry;
+    scene.add(m);
+  });
+}
+
+function addFloodlightTowers() {
+  // Four tall lattice towers at each corner of the stadium, each with a
+  // rectangular bank of bulbs angled toward the pitch.
+  const towerH = 32;
+  const towerR = 0.45;
+  const towerMat = new THREE.MeshStandardMaterial({ color: 0x9A9DA8, metalness: 0.7, roughness: 0.4 });
+  const fixtureMat = new THREE.MeshStandardMaterial({ color: 0x1A1D24, metalness: 0.4, roughness: 0.6 });
+  const bulbMat = new THREE.MeshStandardMaterial({
+    color: 0xFFFAE0,
+    emissive: 0xFFE9B0,
+    emissiveIntensity: 1.4,
+    roughness: 0.2,
+  });
+
+  const cornerX = FIELD_W / 2 + 38;
+  const cornerZ = FIELD_H / 2 + 38;
+  const corners = [
+    [-cornerX, -cornerZ],
+    [ cornerX, -cornerZ],
+    [-cornerX,  cornerZ],
+    [ cornerX,  cornerZ],
+  ];
+  corners.forEach(([px, pz]) => {
+    // Main pole
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(towerR, towerR * 1.4, towerH, 10),
+      towerMat,
+    );
+    pole.position.set(px, towerH / 2, pz);
+    scene.add(pole);
+
+    // Cross brace (small horizontal bar near top, decorative)
+    const brace = new THREE.Mesh(
+      new THREE.BoxGeometry(2.0, 0.2, 0.2),
+      towerMat,
+    );
+    brace.position.set(px, towerH * 0.78, pz);
+    scene.add(brace);
+
+    // Light fixture housing (rectangular plate)
+    const fixtureW = 5.0, fixtureH = 2.2, fixtureD = 0.6;
+    const fixture = new THREE.Mesh(
+      new THREE.BoxGeometry(fixtureW, fixtureH, fixtureD),
+      fixtureMat,
+    );
+    // Aim fixture toward the pitch center
+    const dx = -px, dz = -pz;
+    const aimY = Math.atan2(dx, dz);
+    fixture.position.set(px, towerH + 1.0, pz);
+    fixture.rotation.y = aimY;
+    scene.add(fixture);
+
+    // Bulbs grid — 4×2 emissive disks on the front of the fixture
+    const cols = 4, rows = 2;
+    for (let r = 0; r < rows; r++) {
+      for (let cc = 0; cc < cols; cc++) {
+        const bulb = new THREE.Mesh(
+          new THREE.CircleGeometry(0.42, 12),
+          bulbMat,
+        );
+        const localX = (cc - (cols - 1) / 2) * (fixtureW / cols * 0.85);
+        const localY = (r - (rows - 1) / 2) * (fixtureH / rows * 0.7);
+        // Place bulbs on the pitch-facing face of the fixture
+        const front = new THREE.Vector3(0, 0, fixtureD / 2 + 0.01);
+        front.applyEuler(new THREE.Euler(0, aimY, 0));
+        bulb.position.set(
+          px + Math.sin(aimY) * (fixtureD / 2 + 0.02) + Math.cos(aimY) * localX,
+          towerH + 1.0 + localY,
+          pz + Math.cos(aimY) * (fixtureD / 2 + 0.02) - Math.sin(aimY) * localX,
+        );
+        bulb.lookAt(0, towerH + 1.0, 0);
+        scene.add(bulb);
+      }
+    }
+  });
 }
 
 function makeStadium() {
@@ -1034,47 +1549,174 @@ function makeStadium() {
     scene.add(m);
   });
 
-  // 4. One-tier distant crowd stands (low, far away so they don't fill the view)
-  const crowdMat = new THREE.MeshStandardMaterial({ map: makeCrowdTexture(), roughness: 0.95 });
-  const tier = { yBase: 0, h: 4.5, inset: 28, d: 3 };
-  const banks = [
-    { w: FIELD_W + 60, d: tier.d, x: 0, z: -FIELD_H/2 - tier.inset },
-    { w: FIELD_W + 60, d: tier.d, x: 0, z:  FIELD_H/2 + tier.inset },
-    { w: tier.d, d: FIELD_H + 45, x: -FIELD_W/2 - tier.inset, z: 0 },
-    { w: tier.d, d: FIELD_H + 45, x:  FIELD_W/2 + tier.inset, z: 0 },
+  // 4. Crowd stands — single tall continuous tier on all four sides.
+  // Pulled further back and made shorter so the sky stays visible in broadcast camera.
+  // MeshLambertMaterial + matching emissiveMap keeps the crowd texture readable
+  // without specular blow-out, and stops self-shadowing from killing the contrast.
+  const _crowdTex = makeCrowdTexture();
+  const crowdMat = new THREE.MeshLambertMaterial({
+    map: _crowdTex,
+    emissiveMap: _crowdTex,
+    emissive: 0x404040,
+    emissiveIntensity: 1.0,
+  });
+  const concreteMat = new THREE.MeshStandardMaterial({ color: 0x6c7480, roughness: 0.85 });
+  const standH = 11;
+  const standInset = 28;
+  const standD = 4;
+  const stands = [
+    { w: FIELD_W + 70, d: standD,        x: 0, z: -FIELD_H/2 - standInset },
+    { w: FIELD_W + 70, d: standD,        x: 0, z:  FIELD_H/2 + standInset },
+    { w: standD,       d: FIELD_H + 56,  x: -FIELD_W/2 - standInset, z: 0 },
+    { w: standD,       d: FIELD_H + 56,  x:  FIELD_W/2 + standInset, z: 0 },
   ];
-  banks.forEach(b => {
-    const bank = new THREE.Mesh(new THREE.BoxGeometry(b.w, tier.h, b.d), crowdMat.clone());
-    bank.position.set(b.x, tier.yBase + tier.h/2, b.z);
+  // World-Cup-26 banner running along the very top of every stand — gives the
+  // stadium a strong "we're here for the World Cup" focal layer above the crowd.
+  const bannerTex = makeWorldCup26BannerTexture();
+  const bannerMat = new THREE.MeshLambertMaterial({
+    map: bannerTex,
+    emissiveMap: bannerTex,
+    emissive: 0x202020,
+    emissiveIntensity: 0.7,
+  });
+  const bannerH = 1.6;
+
+  // Per-stand TIFO designs — each side has its own identity, like a real World Cup ground.
+  const TIFO_THEMES = [
+    { bg1: '#0A1F4D', bg2: '#06143A', accent: '#FFD700', text: '#FFD700', main: 'WORLD CUP', sub: 'FIFA · 2026', icon: 'trophy' },
+    { bg1: '#B22234', bg2: '#7A1622', accent: '#FFFFFF', text: '#FFFFFF', main: 'UNITED 26',  sub: 'USA · CAN · MEX', icon: 'star' },
+    { bg1: '#006847', bg2: '#003D2A', accent: '#FFFFFF', text: '#FFFFFF', main: 'HOME OF FÚTBOL', sub: 'KICKOFF · JUNE 11', icon: 'shield', shieldText: '26' },
+    { bg1: '#1A1A1A', bg2: '#000000', accent: '#FFD700', text: '#FFFFFF', main: 'GLORY AWAITS', sub: 'REN_LAB STADIUM', icon: 'star' },
+  ];
+
+  stands.forEach((b, idx) => {
+    const bank = new THREE.Mesh(new THREE.BoxGeometry(b.w, standH, b.d), crowdMat.clone());
+    bank.position.set(b.x, standH/2, b.z);
     bank.receiveShadow = true;
     scene.add(bank);
+    // Thin concrete strip along the bottom (lip of lower bowl)
+    const lip = new THREE.Mesh(new THREE.BoxGeometry(b.w, 0.6, b.d * 1.02), concreteMat);
+    lip.position.set(b.x, 0.3, b.z);
+    scene.add(lip);
+    // World Cup 26 banner along the top of the stand
+    const banner = new THREE.Mesh(
+      new THREE.BoxGeometry(b.w, bannerH, b.d * 1.04),
+      bannerMat.clone(),
+    );
+    banner.position.set(b.x, standH + bannerH / 2 + 0.1, b.z);
+    scene.add(banner);
+
+    // ── TIFO: a single big designed banner across the inside face of this stand.
+    //    Sits in the lower-middle of the stand, big enough to be the focal element.
+    const tifoTex = makeTifoTexture(TIFO_THEMES[idx % TIFO_THEMES.length]);
+    const tifoMat = new THREE.MeshLambertMaterial({
+      map: tifoTex,
+      emissiveMap: tifoTex,
+      emissive: 0x303030,
+      emissiveIntensity: 0.55,
+      transparent: false,
+    });
+    const isLong = b.w >= b.d;
+    const tifoW = isLong ? b.w * 0.92 : b.d * 0.92;
+    const tifoH = standH * 0.55;
+    const tifo = new THREE.Mesh(new THREE.PlaneGeometry(tifoW, tifoH), tifoMat);
+    // Position on the inside face (the side facing the pitch).
+    if (isLong) {
+      // Long stand: face spans width along x, normal pointing along z.
+      const inward = b.z > 0 ? -1 : 1;
+      tifo.position.set(b.x, standH * 0.45, b.z + inward * (b.d / 2 + 0.05));
+      tifo.rotation.y = inward === 1 ? 0 : Math.PI;
+    } else {
+      // Short stand: face spans depth along z, normal pointing along x.
+      const inward = b.x > 0 ? -1 : 1;
+      tifo.position.set(b.x + inward * (b.w / 2 + 0.05), standH * 0.45, b.z);
+      tifo.rotation.y = inward === 1 ? Math.PI / 2 : -Math.PI / 2;
+    }
+    scene.add(tifo);
   });
 
-  // ── Big "Ren—lab" stadium sign behind the field ──
+  // Corner flagpoles with host-country flags — tall poles at each stand corner
+  // to break up the long banner edge and give the stadium silhouette depth.
+  (function addCornerFlagpoles() {
+    const poleHeight = 18;
+    const poleMat = new THREE.MeshStandardMaterial({ color: 0xC0C0C8, metalness: 0.6, roughness: 0.3 });
+    const flagW = 4.2, flagH = 2.6;
+    const hostFlags = [
+      { stripes: ['#B22234','#FFFFFF','#B22234'] },                // USA-ish
+      { stripes: ['#D52B1E','#FFFFFF','#D52B1E'] },                // CAN
+      { stripes: ['#006847','#FFFFFF','#CE1126'] },                // MEX
+      { stripes: ['#0A1F4D','#FFD700','#0A1F4D'] },                // FIFA
+    ];
+    function makeFlagTex(stripes) {
+      const cv = document.createElement('canvas');
+      cv.width = 168; cv.height = 104;
+      const cg = cv.getContext('2d');
+      const sh = cv.height / stripes.length;
+      stripes.forEach((c, i) => { cg.fillStyle = c; cg.fillRect(0, i * sh, cv.width, sh); });
+      cg.strokeStyle = '#0A0A0A'; cg.lineWidth = 2;
+      cg.strokeRect(1, 1, cv.width - 2, cv.height - 2);
+      const t = new THREE.CanvasTexture(cv);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    }
+    const cornerOffsetX = FIELD_W / 2 + standInset + 4;
+    const cornerOffsetZ = FIELD_H / 2 + standInset + 4;
+    const corners = [
+      [-cornerOffsetX, -cornerOffsetZ],
+      [ cornerOffsetX, -cornerOffsetZ],
+      [-cornerOffsetX,  cornerOffsetZ],
+      [ cornerOffsetX,  cornerOffsetZ],
+    ];
+    corners.forEach((pos, i) => {
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.18, poleHeight, 8),
+        poleMat,
+      );
+      pole.position.set(pos[0], poleHeight / 2, pos[1]);
+      scene.add(pole);
+      const tex = makeFlagTex(hostFlags[i % hostFlags.length].stripes);
+      const flag = new THREE.Mesh(
+        new THREE.PlaneGeometry(flagW, flagH),
+        new THREE.MeshLambertMaterial({ map: tex, side: THREE.DoubleSide, emissiveMap: tex, emissive: 0x202020, emissiveIntensity: 0.5 }),
+      );
+      // Hang flag off the pole towards the pitch side
+      const dirX = pos[0] > 0 ? -1 : 1;
+      flag.position.set(pos[0] + dirX * (flagW / 2 + 0.2), poleHeight - flagH / 2 - 0.6, pos[1]);
+      scene.add(flag);
+    });
+  })();
+
+  // ── Big "Ren_lab" stadium sign behind the field — daytime: deep navy + yellow text ──
   (function addRenLabSign() {
     const c = document.createElement('canvas');
     c.width = 2048; c.height = 512;
     const ctx = c.getContext('2d');
-    // Bright dark-blue backplate so it stands out vs night sky
-    ctx.fillStyle = '#0d1620';
+    // Deep navy backplate stands out against the bright daytime sky
+    ctx.fillStyle = '#0E2A4A';
     ctx.fillRect(0, 0, c.width, c.height);
-    // Yellow border frame
-    ctx.strokeStyle = '#ffd43b';
-    ctx.lineWidth = 14;
-    ctx.strokeRect(8, 8, c.width - 16, c.height - 16);
-    // Text — bigger, brighter, with halo
-    ctx.fillStyle = '#ffd43b';
+    // White outer frame for crispness against sky
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 12;
+    ctx.strokeRect(10, 10, c.width - 20, c.height - 20);
+    // Yellow inner accent line
+    ctx.strokeStyle = '#FFC72C';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(28, 28, c.width - 56, c.height - 56);
+    // Text — yellow with subtle drop shadow
+    ctx.fillStyle = '#FFC72C';
     ctx.font = 'bold 320px -apple-system, "PingFang SC", system-ui, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.shadowColor = '#fff3a0';
-    ctx.shadowBlur = 32;
-    ctx.fillText('Ren—lab', c.width / 2, c.height / 2);
-    // Re-stroke for crispness
+    ctx.shadowColor = 'rgba(0,0,0,0.45)';
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 6;
+    ctx.fillText('Ren_lab', c.width / 2, c.height / 2);
     ctx.shadowBlur = 0;
+    ctx.shadowOffsetY = 0;
+    // White outline for daylight legibility
     ctx.lineWidth = 4;
-    ctx.strokeStyle = '#fff8d0';
-    ctx.strokeText('Ren—lab', c.width / 2, c.height / 2);
+    ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+    ctx.strokeText('Ren_lab', c.width / 2, c.height / 2);
 
     const tex = new THREE.CanvasTexture(c);
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -1087,24 +1729,22 @@ function makeStadium() {
       toneMapped: false,             // bypass tone-mapping so yellow stays vivid
     });
 
-    const SIGN_W = 80, SIGN_H = 14;
+    const SIGN_W = 70, SIGN_H = 12;
 
-    // Single sign behind the FAR stand (visible from default broadcast camera).
-    // Don't add a second sign on the near side — it ends up in the foreground
-    // and blocks the field view.
-    // Pulled further back (z=-50 → 65m past midline) so the sign appears
-    // smaller and below the top HUD, fully readable.
-    const SIGN_Z = -(FIELD_H / 2 + 50);
+    // Sign sits ABOVE the far stand so it's visible above fans' heads.
+    // Pulled close to the back-row of seating (z = stand inset + small offset).
+    const SIGN_Z = -(FIELD_H / 2 + 32);
+    const SIGN_Y = 17;   // 6m above 11m crowd top — clear of the fans
     const sign1 = new THREE.Mesh(new THREE.PlaneGeometry(SIGN_W, SIGN_H), signMat);
-    sign1.position.set(0, 11, SIGN_Z);
+    sign1.position.set(0, SIGN_Y, SIGN_Z);
     sign1.rotation.y = 0;     // front faces +z (toward camera)
     scene.add(sign1);
 
-    // Support posts for the back sign
-    const postMat = new THREE.MeshBasicMaterial({ color: 0x252b38 });
-    [[-SIGN_W * 0.4, SIGN_Z], [SIGN_W * 0.4, SIGN_Z]].forEach(([x, z]) => {
-      const post = new THREE.Mesh(new THREE.BoxGeometry(0.8, 18, 0.8), postMat);
-      post.position.set(x, 9, z);
+    // Support posts — daytime: light grey metal trusses
+    const postMat = new THREE.MeshStandardMaterial({ color: 0xCFD3DA, roughness: 0.5, metalness: 0.4 });
+    [[-SIGN_W * 0.42, SIGN_Z], [SIGN_W * 0.42, SIGN_Z]].forEach(([x, z]) => {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.6, SIGN_Y - 2, 0.6), postMat);
+      post.position.set(x, (SIGN_Y - 2) / 2, z);
       scene.add(post);
     });
   })();
@@ -1126,90 +1766,50 @@ function makeStadium() {
     scene.add(flag);
   });
 
-  // 6. Floodlight pylons further out (don't crowd the view)
+  // 6. Floodlight pylons — daytime: tall white masts with dark grey caps, NO emissive
   [[-1,-1],[-1,1],[1,-1],[1,1]].forEach(([sx, sz]) => {
     const pole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.28, 0.45, 22, 8),
-      new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.8 })
+      new THREE.CylinderGeometry(0.28, 0.45, 28, 10),
+      new THREE.MeshStandardMaterial({ color: 0xCFD3DA, roughness: 0.6, metalness: 0.3 })
     );
-    pole.position.set(sx * (FIELD_W/2 + 45), 11, sz * (FIELD_H/2 + 38));
+    pole.position.set(sx * (FIELD_W/2 + 45), 14, sz * (FIELD_H/2 + 38));
     scene.add(pole);
     const cap = new THREE.Mesh(
       new THREE.BoxGeometry(3, 0.9, 1.1),
-      new THREE.MeshStandardMaterial({ color: 0xfff8dc, emissive: 0xfff4c2, emissiveIntensity: 1.2 })
+      new THREE.MeshStandardMaterial({ color: 0x2A2D34, roughness: 0.55 })
     );
-    cap.position.set(sx * (FIELD_W/2 + 42), 21, sz * (FIELD_H/2 + 35));
+    cap.position.set(sx * (FIELD_W/2 + 42), 27, sz * (FIELD_H/2 + 35));
     cap.rotation.y = Math.atan2(-sx, -sz);
     scene.add(cap);
   });
 
-  // 7. Ground floor concrete under stands (hide gaps)
-  const floorMat = new THREE.MeshStandardMaterial({ color: 0x2a2e38, roughness: 0.95 });
+  // 7. Ground — patterned plaza around the stadium so the outdoors is no longer
+  //    a flat featureless slab. Concentric rings + radial walkways + a giant
+  //    "FIFA 26" logo printed on the far end of the plaza.
+  const floorTex = makeStadiumPlazaTexture();
+  const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.94 });
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(400, 400), floorMat);
   floor.rotation.x = -Math.PI / 2;
   floor.position.y = -0.03;
   scene.add(floor);
+
+  // 8. Floodlight towers at each corner — gives the stadium real silhouette
+  //    against the sky; very recognisable World Cup imagery.
+  addFloodlightTowers();
+
+  // 9. Outer cladding — wraps the BACK of every stand with a modern facade
+  //    panel so we no longer see crowd seats from outside the bowl.
+  addOuterStadiumCladding();
 }
 makeStadium();
 
-// ───────────────────────── Stadium floodlights (DirectionalLights, no decay) ─
-(function addFloodlights() {
-  // Glow boost on pylon cap meshes
-  scene.traverse(o => {
-    if (o.isMesh && o.material?.emissive) {
-      const c = o.material.emissive;
-      if (c.r > 0.9 && c.g > 0.9) {
-        o.material = o.material.clone();
-        o.material.emissiveIntensity = 3.5;
-      }
-    }
-  });
-
-  // 4 × DirectionalLight from pylon corners — no distance falloff, always reaches players
-  // Each pylon illuminates the opposite diagonal half of the field
-  const configs = [
-    { sx:-1, sz:-1, tx: 18, tz: 14, intensity: 1.10 },
-    { sx:-1, sz: 1, tx: 18, tz:-14, intensity: 1.10 },
-    { sx: 1, sz:-1, tx:-18, tz: 14, intensity: 1.10 },
-    { sx: 1, sz: 1, tx:-18, tz:-14, intensity: 1.10 },
-  ];
-  configs.forEach(({ sx, sz, tx, tz, intensity }) => {
-    const d = new THREE.DirectionalLight(0xfff4d0, intensity);
-    d.position.set(sx * (FIELD_W/2 + 42), 22, sz * (FIELD_H/2 + 35));
-    d.target.position.set(tx, 0, tz);
-    scene.add(d); scene.add(d.target);
-  });
-
-  // Warm overhead fill — ensures zero-shadow zones still have colour
-  const overhead = new THREE.DirectionalLight(0xffeedd, 0.38);
-  overhead.position.set(0, 40, 0);
-  scene.add(overhead);
-
-  // Ambient: enough to read shirt colours in shadow
-  scene.add(new THREE.AmbientLight(0x2a3855, 0.72));
-})();
-
-// ───────────────────────── Starfield ─────────────────────────────────────────
-(function addStarfield() {
-  const N = 1800;
-  const pos = new Float32Array(N * 3);
-  for (let i = 0; i < N; i++) {
-    const theta = Math.random() * Math.PI * 2;
-    const phi   = Math.acos(1 - Math.random() * 0.95); // upper hemisphere only
-    const r = 340 + Math.random() * 25;
-    pos[i*3]   = r * Math.sin(phi) * Math.cos(theta);
-    pos[i*3+1] = Math.abs(r * Math.cos(phi)) + 15;
-    pos[i*3+2] = r * Math.sin(phi) * Math.sin(theta);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-  // Vary sizes slightly
-  const sizes = new Float32Array(N);
-  for (let i = 0; i < N; i++) sizes[i] = 0.5 + Math.random() * 1.0;
-  geo.setAttribute('size', new THREE.BufferAttribute(sizes, 1));
-  const mat = new THREE.PointsMaterial({ color: 0xffffff, size: 0.9, transparent: true, opacity: 0.75, sizeAttenuation: true });
-  scene.add(new THREE.Points(geo, mat));
-})();
+// ── Daytime sky-bounce ambient: warm fill + soft blue rim ──
+// Floodlights and starfield removed — daytime scene runs on sun + hemi only.
+scene.add(new THREE.AmbientLight(0xC8D8E8, 0.42));
+// Tiny warm overhead just to break up flat-shaded faces
+const _dayOverhead = new THREE.DirectionalLight(0xFFF6E0, 0.22);
+_dayOverhead.position.set(0, 60, 10);
+scene.add(_dayOverhead);
 
 // ───────────────────────── Ball motion trail ─────────────────────────────────
 // Shorter, brighter, glow-blended ball trail. Multiple parallel offset lines
@@ -1560,10 +2160,12 @@ function startHighlightReel() {
 
 // ── Snapshot-based playback (uses _stateRecording) ──
 let _playbackActive = false;
-let _playbackStartReal = 0;     // performance.now() when playback started
-let _playbackStartGameT = 0;    // game-clock t at playback start
+let _playbackPlaying = true;    // false → paused
+let _playbackT = 0;             // current game-clock position
+let _playbackLastReal = 0;      // performance.now() of last tick (for delta)
+let _playbackStartGameT = 0;
 let _playbackEndGameT = Infinity;
-let _playbackSpeed = 1.0;       // multiplier on game clock
+let _playbackSpeed = 1.0;
 let _playbackCam = 'goal_cam';
 let _onPlaybackEnd = null;
 
@@ -1606,7 +2208,9 @@ function _startPlayback(startT, endT, cam = 'goal_cam', speed = 1.0, label = '',
     return false;
   }
   _playbackActive = true;
-  _playbackStartReal = performance.now();
+  _playbackPlaying = true;
+  _playbackT = startT;
+  _playbackLastReal = performance.now();
   _playbackStartGameT = startT;
   _playbackEndGameT = endT;
   _playbackSpeed = speed;
@@ -1615,23 +2219,100 @@ function _startPlayback(startT, endT, cam = 'goal_cam', speed = 1.0, label = '',
   state.cameraMode = cam;
   state.playing = false;  // pause the live tick's progression
   if (label) showReelLabel(label, 2500);
-  // Apply first frame immediately
   _applySnap(_findSnapAt(startT));
+  document.getElementById('reel-nav').classList.add('show');
+  _renderPlaybackHUD();
+  _renderPlaybackMarkers();
+  _setActiveSpeedBtn(speed);
+  document.getElementById('btn-pause-playback').textContent = '⏸';
   return true;
 }
 
 function _tickPlayback() {
   if (!_playbackActive) return;
-  const elapsedReal = (performance.now() - _playbackStartReal) / 1000.0;
-  const t = _playbackStartGameT + elapsedReal * _playbackSpeed;
-  if (t >= _playbackEndGameT) {
-    const cb = _onPlaybackEnd;
-    _playbackActive = false;
-    _onPlaybackEnd = null;
-    if (cb) cb();
-    return;
+  const now = performance.now();
+  const dtReal = (now - _playbackLastReal) / 1000.0;
+  _playbackLastReal = now;
+  if (_playbackPlaying) {
+    _playbackT += dtReal * _playbackSpeed;
+    if (_playbackT >= _playbackEndGameT) {
+      _playbackT = _playbackEndGameT;
+      _applySnap(_findSnapAt(_playbackT));
+      _renderPlaybackHUD();
+      const cb = _onPlaybackEnd;
+      _playbackActive = false;
+      _onPlaybackEnd = null;
+      if (cb) cb();
+      return;
+    }
   }
-  _applySnap(_findSnapAt(t));
+  _applySnap(_findSnapAt(_playbackT));
+  _renderPlaybackHUD();
+}
+
+function _fmtTime(secs) {
+  const s = Math.max(0, Math.floor(secs));
+  return `${String(Math.floor(s/60)).padStart(2,'0')}:${String(s%60).padStart(2,'0')}`;
+}
+
+function _renderPlaybackHUD() {
+  const span = _playbackEndGameT - _playbackStartGameT;
+  if (span <= 0) return;
+  const pct = Math.max(0, Math.min(1, (_playbackT - _playbackStartGameT) / span));
+  document.getElementById('scrub-fill').style.width  = (pct * 100) + '%';
+  document.getElementById('scrub-handle').style.left = (pct * 100) + '%';
+  document.getElementById('playback-readout').textContent =
+    `${_fmtTime(_playbackT)} / ${_fmtTime(_playbackEndGameT)}`;
+}
+
+function _renderPlaybackMarkers() {
+  const wrap = document.getElementById('scrub-wrap');
+  // Clear old markers
+  wrap.querySelectorAll('.scrub-mark').forEach(n => n.remove());
+  const tl = state?.result?.timeline || [];
+  const span = _playbackEndGameT - _playbackStartGameT;
+  if (span <= 0) return;
+  for (const ev of tl) {
+    if (ev.t < _playbackStartGameT || ev.t > _playbackEndGameT) continue;
+    let cls = null;
+    if (ev.type === 'goal') {
+      cls = ev.team === 'home' ? 'scrub-mark goal-home' : 'scrub-mark goal-away';
+    } else if (ev.type === 'red_card' || ev.type === 'yellow_card') {
+      cls = 'scrub-mark card';
+    }
+    if (!cls) continue;
+    const dot = document.createElement('div');
+    dot.className = cls;
+    dot.style.left = (((ev.t - _playbackStartGameT) / span) * 100) + '%';
+    dot.title = `${_fmtTime(ev.t)} · ${ev.type}`;
+    wrap.appendChild(dot);
+  }
+}
+
+function _seekPlayback(t) {
+  if (!_playbackActive) return;
+  _playbackT = Math.max(_playbackStartGameT, Math.min(_playbackEndGameT, t));
+  _playbackLastReal = performance.now();
+  _applySnap(_findSnapAt(_playbackT));
+  _renderPlaybackHUD();
+}
+
+function _togglePlaybackPause() {
+  if (!_playbackActive) return;
+  _playbackPlaying = !_playbackPlaying;
+  _playbackLastReal = performance.now();
+  document.getElementById('btn-pause-playback').textContent = _playbackPlaying ? '⏸' : '▶';
+}
+
+function _setPlaybackSpeed(s) {
+  _playbackSpeed = s;
+  _setActiveSpeedBtn(s);
+}
+
+function _setActiveSpeedBtn(s) {
+  document.querySelectorAll('#reel-nav .speed-row button').forEach(b => {
+    b.classList.toggle('active', Number(b.dataset.spd) === Number(s));
+  });
 }
 
 function _playReelClip(clip) {
@@ -1674,10 +2355,11 @@ function startReplay() {
     return;
   }
   exitReel();
-  document.getElementById('mode-badge').textContent = '完整回放 (4×)';
+  document.getElementById('mode-badge').textContent = '完整回放';
   document.getElementById('mode-badge').classList.add('show');
+  document.getElementById('clip-idx').textContent = '全场';
   const lastT = _stateRecording[_stateRecording.length - 1].t;
-  _startPlayback(0, lastT, 'broadcast', 4.0, '▶ 完整回放 4×', () => {
+  _startPlayback(0, lastT, 'broadcast', 4.0, '▶ 完整回放', () => {
     document.getElementById('mode-badge').classList.remove('show');
     showReelLabel('回放结束', 2000);
   });
@@ -1757,14 +2439,13 @@ function roundRect(ctx, x, y, w, h, r) {
 // ───────────────────────── Player models ─────────────────────────
 const _gltfLoader = new GLTFLoader();
 
-// player1~8 是 Mixamo 导出的足球运动员（8种体型）；不存在时回退到 man1~4
+// 4 个真人 GLB 模型（man1~4）。不存在时复用 man1 作为兜底，避免 404 刷屏。
 const BASE = 'http://127.0.0.1:8765/static/players/';
 const PLAYER_MODEL_URLS = [
-  BASE+'player1.glb', BASE+'player2.glb', BASE+'player3.glb', BASE+'player4.glb',
-  BASE+'player5.glb', BASE+'player6.glb', BASE+'player7.glb', BASE+'player8.glb',
+  BASE+'man1.glb', BASE+'man2.glb', BASE+'man3.glb', BASE+'man4.glb',
 ];
 const FALLBACK_URLS = [
-  BASE+'man1.glb', BASE+'man2.glb', BASE+'man3.glb', BASE+'man4.glb',
+  BASE+'man1.glb', BASE+'man1.glb', BASE+'man1.glb', BASE+'man1.glb',
 ];
 const PLAYER_PROTOS = [];   // { scene, animations }[]
 
@@ -2009,81 +2690,198 @@ function makeNameSprite(number, nameZh, kit) {
 // ─────────────── Simple "gfootball-style" player mesh ───────────────
 // Capsule body + sphere head + forward-facing cone indicator.
 // No skeleton/bone animation — much cheaper than GLB skinned characters.
-// Kit-coloured, jersey number on front of shirt.
+// gfootball-style stylised humanoid: lathe torso (shoulders + waist), neck,
+// hip-pivoted legs with shorts/socks/boots, shoulder-pivoted arms with hands.
+// Hand-driven animation via animateCapsuleRun.
 function makeSimplePlayerMesh(kit, number, nameZh, playerData, role) {
   const root = new THREE.Group();
 
-  // Size variation from physical/pace (subtle)
   const physical = (playerData?.physical ?? 70) / 100;
   const pace = (playerData?.pace ?? 70) / 100;
-  const heightScale = 0.95 + physical * 0.15;   // 0.95..1.10
-  const buildScale = 0.9 + physical * 0.15;
+  const heightScale = 1.02 + physical * 0.16;
+  const buildScale  = 0.96 + physical * 0.12;
 
-  const shirtColor = new THREE.Color(kit.shirt);
-  const shortsColor = new THREE.Color(kit.shorts || 0x222222);
-  const skinColor = new THREE.Color(0xe0b58e);
+  const shirtColor  = new THREE.Color(kit.shirt);
+  const shortsColor = new THREE.Color(kit.shorts || 0x111111);
+  const socksColor  = new THREE.Color(kit.socks || kit.shirt);
+  const skinColor   = new THREE.Color(0xe0b58e);
+  const hairColor   = new THREE.Color(0x2b1d11);
+  const bootColor   = new THREE.Color(0x101012);
 
-  const shirtMat = new THREE.MeshLambertMaterial({ color: shirtColor });
+  const shirtMat  = new THREE.MeshLambertMaterial({ color: shirtColor });
   const shortsMat = new THREE.MeshLambertMaterial({ color: shortsColor });
-  const skinMat = new THREE.MeshLambertMaterial({ color: skinColor });
+  const socksMat  = new THREE.MeshLambertMaterial({ color: socksColor });
+  const skinMat   = new THREE.MeshLambertMaterial({ color: skinColor });
+  const hairMat   = new THREE.MeshLambertMaterial({ color: hairColor });
+  const bootMat   = new THREE.MeshLambertMaterial({ color: bootColor });
 
-  // Torso (capsule). Radius 0.32, length 0.7 → overall ~1.34 tall with legs + head
-  const torsoGeo = new THREE.CapsuleGeometry(0.32, 0.55, 4, 8);
+  // ── Body group: everything from waist up. Bobs/leans on run. ──
+  const body = new THREE.Group();
+  root.add(body);
+
+  // ── Torso: HERO BUILD — wide V-shape shoulders, thick chest, narrow waist ──
+  // Inverted-triangle athlete silhouette. Chest at y=1.20 wider than hips at y=0.62.
+  const torsoPoints = [
+    new THREE.Vector2(0.00, 0.62),
+    new THREE.Vector2(0.32, 0.66),   // hip
+    new THREE.Vector2(0.34, 0.82),   // narrow waist (slight taper)
+    new THREE.Vector2(0.42, 1.00),   // lower chest expanding
+    new THREE.Vector2(0.50, 1.18),   // CHEST PEC widest (massive)
+    new THREE.Vector2(0.52, 1.30),   // shoulder line — broad delts
+    new THREE.Vector2(0.42, 1.40),   // collar / trapezius
+    new THREE.Vector2(0.20, 1.46),   // base of neck
+    new THREE.Vector2(0.00, 1.48),   // top centre
+  ];
+  const torsoGeo = new THREE.LatheGeometry(torsoPoints, 22);
   const torso = new THREE.Mesh(torsoGeo, shirtMat);
-  torso.position.y = 1.0;
   torso.castShadow = true;
-  root.add(torso);
+  body.add(torso);
 
-  // Shorts — short cylinder below torso
-  const shortsGeo = new THREE.CylinderGeometry(0.33, 0.28, 0.35, 10);
+  // ── Neck — short and thick (athlete) ──
+  const neckGeo = new THREE.CylinderGeometry(0.13, 0.16, 0.10, 12);
+  const neck = new THREE.Mesh(neckGeo, skinMat);
+  neck.position.y = 1.53;
+  neck.castShadow = true;
+  body.add(neck);
+
+  // ── Head — chibi-bigger (1.3x) so the player reads as a hero figure ──
+  const headGeo = new THREE.SphereGeometry(0.24, 18, 14);
+  const head = new THREE.Mesh(headGeo, skinMat);
+  head.position.y = 1.74;
+  head.scale.set(1.0, 1.06, 1.0);
+  head.castShadow = true;
+  body.add(head);
+  // Hair cap — bigger and rounder
+  const hair = new THREE.Mesh(
+    new THREE.SphereGeometry(0.245, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.55),
+    hairMat
+  );
+  hair.position.copy(head.position);
+  hair.position.y += 0.01;
+  hair.castShadow = true;
+  body.add(hair);
+
+  // ── Arms: BIG biceps + forearms + fists ──
+  function makeArm(side) {
+    const group = new THREE.Group();
+    // Bicep / sleeve — wider top, tapers slightly
+    const sleeveLen = 0.22;
+    const sleeveGeo = new THREE.CylinderGeometry(0.13, 0.115, sleeveLen, 10);
+    sleeveGeo.translate(0, -sleeveLen / 2, 0);
+    const sleeve = new THREE.Mesh(sleeveGeo, shirtMat);
+    sleeve.castShadow = true;
+    group.add(sleeve);
+    // Forearm — bare skin, thick
+    const foreLen = 0.30;
+    const foreGeo = new THREE.CylinderGeometry(0.105, 0.085, foreLen, 10);
+    foreGeo.translate(0, -foreLen / 2 - sleeveLen, 0);
+    const forearm = new THREE.Mesh(foreGeo, skinMat);
+    forearm.castShadow = true;
+    group.add(forearm);
+    // Fist — big sphere
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.10, 10, 8), skinMat);
+    hand.position.y = -(sleeveLen + foreLen) - 0.02;
+    hand.castShadow = true;
+    group.add(hand);
+    return group;
+  }
+  // Shoulders out wide for V-shape silhouette. INITIAL rotation.z splays arms
+  // outward so they don't hide behind the torso at broadcast distance.
+  const lArmGroup = makeArm('L');
+  lArmGroup.position.set(-0.50, 1.36, 0.04);
+  lArmGroup.rotation.z =  0.30;            // splay outward ~17° (relative to body)
+  body.add(lArmGroup);
+  const rArmGroup = makeArm('R');
+  rArmGroup.position.set( 0.50, 1.36, 0.04);
+  rArmGroup.rotation.z = -0.30;
+  body.add(rArmGroup);
+
+  // ── White collar ring + V-neck stripe for visual chest definition ──
+  const collarMat = new THREE.MeshLambertMaterial({ color: 0xfafaf6 });
+  const collar = new THREE.Mesh(
+    new THREE.TorusGeometry(0.13, 0.025, 8, 18),
+    collarMat
+  );
+  collar.position.set(0, 1.46, 0);
+  collar.rotation.x = Math.PI / 2;
+  body.add(collar);
+
+  // ── Shorts — wide hip, slight tapering ──
+  const shortsLen = 0.34;
+  const shortsGeo = new THREE.CylinderGeometry(0.34, 0.27, shortsLen, 14);
   const shorts = new THREE.Mesh(shortsGeo, shortsMat);
-  shorts.position.y = 0.58;
+  shorts.position.y = 0.62 - shortsLen / 2;
   shorts.castShadow = true;
   root.add(shorts);
 
-  // Legs — two thin cylinders
-  const legGeo = new THREE.CylinderGeometry(0.11, 0.09, 0.55, 6);
-  const lLeg = new THREE.Mesh(legGeo, skinMat); lLeg.position.set(-0.13, 0.2, 0); lLeg.castShadow = true; root.add(lLeg);
-  const rLeg = new THREE.Mesh(legGeo, skinMat); rLeg.position.set( 0.13, 0.2, 0); rLeg.castShadow = true; root.add(rLeg);
+  // ── Legs: thick athletic thighs + sock + bigger boot ──
+  function makeLeg(side) {
+    const group = new THREE.Group();
+    // Thigh — thick, athletic
+    const thighLen = 0.30;
+    const thighGeo = new THREE.CylinderGeometry(0.135, 0.105, thighLen, 10);
+    thighGeo.translate(0, -thighLen / 2, 0);
+    const thigh = new THREE.Mesh(thighGeo, skinMat);
+    thigh.castShadow = true;
+    group.add(thigh);
+    // Calf-sock — thick, team color
+    const sockLen = 0.24;
+    const sockGeo = new THREE.CylinderGeometry(0.105, 0.09, sockLen, 10);
+    sockGeo.translate(0, -sockLen / 2 - thighLen, 0);
+    const sock = new THREE.Mesh(sockGeo, socksMat);
+    sock.castShadow = true;
+    group.add(sock);
+    // Boot — bigger box for visibility
+    const boot = new THREE.Mesh(
+      new THREE.BoxGeometry(0.15, 0.09, 0.28),
+      bootMat
+    );
+    boot.position.set(0, -(thighLen + sockLen) - 0.04, 0.06);
+    boot.castShadow = true;
+    group.add(boot);
+    return group;
+  }
+  const lLegGroup = makeLeg('L');
+  lLegGroup.position.set(-0.14, 0.55, 0);
+  root.add(lLegGroup);
+  const rLegGroup = makeLeg('R');
+  rLegGroup.position.set( 0.14, 0.55, 0);
+  root.add(rLegGroup);
 
-  // Head
-  const headGeo = new THREE.SphereGeometry(0.22, 12, 10);
-  const head = new THREE.Mesh(headGeo, skinMat);
-  head.position.y = 1.55;
-  head.castShadow = true;
-  root.add(head);
-
-  // Facing indicator — small cone in team colour, points at +x initially
-  const coneGeo = new THREE.ConeGeometry(0.09, 0.18, 6);
-  const cone = new THREE.Mesh(coneGeo, shirtMat);
-  cone.rotation.z = -Math.PI / 2;
-  cone.position.set(0.35, 0.58, 0);
-  root.add(cone);
-
-  // Jersey number on chest (canvas texture on a small plane)
+  // ── Jersey number on chest — bigger to match wider chest ──
   const nc = document.createElement('canvas');
-  nc.width = 64; nc.height = 64;
+  nc.width = 96; nc.height = 96;
   const ctx = nc.getContext('2d');
   ctx.fillStyle = '#ffffff';
-  ctx.font = 'bold 44px -apple-system, sans-serif';
+  ctx.font = 'bold 64px -apple-system, sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-  ctx.fillText(String(number ?? ''), 32, 32);
+  ctx.fillText(String(number ?? ''), 48, 48);
   const numTex = new THREE.CanvasTexture(nc);
   numTex.colorSpace = THREE.SRGBColorSpace;
   const numPlane = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.35, 0.35),
+    new THREE.PlaneGeometry(0.42, 0.42),
     new THREE.MeshBasicMaterial({ map: numTex, transparent: true, depthTest: true })
   );
-  numPlane.position.set(0.33, 1.05, 0);
-  numPlane.rotation.y = -Math.PI / 2;
-  root.add(numPlane);
+  numPlane.position.set(0, 1.18, 0.51);
+  body.add(numPlane);
 
-  // Name sprite over head (reuses existing helper)
+  // ── Name sprite over head (head top now ~y=1.98) ──
   const nameSprite = makeNameSprite(number, nameZh, kit);
-  nameSprite.position.set(0, 2.1, 0);
+  nameSprite.position.set(0, 2.30, 0);
   root.add(nameSprite);
 
   root.scale.set(buildScale, heightScale, buildScale);
+
+  // Stash limb refs on the group itself so animateCapsuleRun can find them
+  // via p.mesh.<limb> (where p.mesh = group).
+  root.userData.body = body;
+  root.userData.lArmGroup = lArmGroup;
+  root.userData.rArmGroup = rArmGroup;
+  root.userData.lLegGroup = lLegGroup;
+  root.userData.rLegGroup = rLegGroup;
+  root.userData.walkPhase = Math.random() * Math.PI * 2;
+  root.userData.kickPhase = 0;
+  root.userData.isSimple = true;
 
   return {
     group: root,
@@ -2098,26 +2896,41 @@ function makePlayerMesh(kit, number, nameZh, playerData) {
   // Clone the proto skeleton + mesh
   const root = SkeletonUtils.clone(PLAYER_PROTO);
 
-  // Preserve the original texture from the glTF but tint it with the team colour.
-  // This keeps fabric folds and shading detail instead of flat paint.
-  const tintColor = new THREE.Color(kit.shirt).lerp(new THREE.Color(0xffffff), 0.2);
+  // Tint strategy: clone the GLB material (so we don't mutate the proto) and
+  // forcibly override its color + remove the diffuse map for non-skin parts.
+  // Skin/head materials keep their original texture so faces still look human.
+  const shirtTint = new THREE.Color(kit.shirt);
+  const shortsTint = new THREE.Color(kit.shorts || 0x0e0e10);
   root.traverse(o => {
-    if (o.isSkinnedMesh || o.isMesh) {
-      // Clone the material so each player can be tinted independently.
-      if (Array.isArray(o.material)) {
-        o.material = o.material.map(m => {
-          const mm = m.clone();
-          if (mm.color) mm.color.copy(tintColor);
-          return mm;
-        });
-      } else if (o.material) {
-        const mm = o.material.clone();
-        if (mm.color) mm.color.copy(tintColor);
-        o.material = mm;
+    if (!(o.isSkinnedMesh || o.isMesh)) return;
+    o.castShadow = true;
+    o.receiveShadow = false;
+    const recolor = (m) => {
+      const mm = m.clone();
+      const name = (m.name || '').toLowerCase();
+      const oldCol = m.color ? m.color.getHex() : 0xffffff;
+      const isSkin = /skin|head|arm|hand|face|neck|leg|hair|eye/.test(name) ||
+                     isSkinLike(oldCol);
+      if (isSkin) {
+        return mm;
       }
-      o.castShadow = true;
-      o.receiveShadow = false;
-    }
+      const isShorts = /short|pant|hose/.test(name);
+      const target = isShorts ? shortsTint : shirtTint;
+      // Force-paint the cloth: drop the dark baked map AND boost emissive so the
+      // colour reads even when ambient/sun shading falls short on a skinned mesh.
+      mm.map = null;
+      if (mm.color) mm.color.copy(target);
+      if (mm.emissive) {
+        mm.emissive.copy(target);
+        if ('emissiveIntensity' in mm) mm.emissiveIntensity = 0.55;
+      }
+      if ('roughness' in mm) mm.roughness = 0.85;
+      if ('metalness' in mm) mm.metalness = 0.0;
+      mm.needsUpdate = true;
+      return mm;
+    };
+    if (Array.isArray(o.material)) o.material = o.material.map(recolor);
+    else if (o.material) o.material = recolor(o.material);
   });
 
   // Per-player size variation based on FIFA physical/pace ratings — no two look identical.
@@ -2150,6 +2963,44 @@ function makePlayerMesh(kit, number, nameZh, playerData) {
   const nameSprite = makeNameSprite(number, nameZh, kit);
   nameSprite.position.set(0, 2.35 / heightScale, 0);
   root.add(nameSprite);
+
+  // ── Team-colour foot ring (FIFA-style indicator) ──
+  // Big bright disc under each player. The ring lives inside root, but its
+  // scale is the inverse of root.scale so the world-space size stays constant
+  // regardless of the player's height/build scale.
+  const teamCol = new THREE.Color(kit.shirt);
+  const ringGroup = new THREE.Group();
+  const ringGeo = new THREE.RingGeometry(1.05, 1.45, 48);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: teamCol,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.92,
+    depthWrite: false,
+    toneMapped: false,
+  });
+  const ringInner = new THREE.Mesh(ringGeo, ringMat);
+  ringInner.rotation.x = -Math.PI / 2;
+  ringInner.renderOrder = 6;
+  ringGroup.add(ringInner);
+  const haloGeo = new THREE.RingGeometry(1.45, 2.05, 48);
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: teamCol,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    toneMapped: false,
+    blending: THREE.AdditiveBlending,
+  });
+  const ringHalo = new THREE.Mesh(haloGeo, haloMat);
+  ringHalo.rotation.x = -Math.PI / 2;
+  ringHalo.renderOrder = 5;
+  ringGroup.add(ringHalo);
+  // Cancel root.scale so the ring is in real metres, lift slightly off pitch
+  ringGroup.scale.set(1 / buildScale, 1 / heightScale, 1 / buildScale);
+  ringGroup.position.y = 0.06 / heightScale;
+  root.add(ringGroup);
 
   return { group: root, mixer, walkAction, idleAction, headBone, heightScale };
 }
@@ -2570,6 +3421,72 @@ function stepPlayers(dt) {
       // Tie animation playback speed to actual locomotion speed (reduces foot-slide)
       p.walkAction.timeScale = Math.max(0.5, Math.min(2.4, curSpeed / walkRefSpeed * 1.3));
     }
+
+    // ── gfootball-style capsule animation ──
+    // Drive legs/arms/torso transforms based on speed, kick state, idle state.
+    if (p.isSimple) animateCapsuleRun(p, dt, curSpeed);
+  }
+}
+
+// gfootball-style stick-figure animation for capsule players.
+// Stride frequency tied to actual ground speed; legs/arms swing from hip/shoulder
+// pivots; torso bobs up and leans into direction of motion; kicking flicks one
+// leg forward during charge-up.
+function animateCapsuleRun(p, dt, speed) {
+  const m = p.mesh;
+  if (!m || !m.userData) return;
+  const ud = m.userData;
+  const lLeg = ud.lLegGroup, rLeg = ud.rLegGroup;
+  const lArm = ud.lArmGroup, rArm = ud.rArmGroup;
+  const body = ud.body;
+  if (!lLeg || !rLeg || !body) return;
+
+  // Stride frequency: ~2.5 Hz at 7 m/s, scaled with speed. Idle = slow sway.
+  const moving = speed > 0.4;
+  const strideHz = moving ? Math.min(3.2, 0.9 + speed * 0.32) : 0.6;
+  ud.walkPhase = (ud.walkPhase ?? 0) + dt * strideHz * Math.PI * 2;
+  const phase = ud.walkPhase;
+
+  // 0 when idle, 1 when at full speed — controls swing amplitude
+  const w = moving ? Math.min(1, speed / 5) : 0;
+  // Idle sway when not moving — small breath / weight-shift
+  const idleW = 1 - w;
+
+  // ── Legs ──
+  // Walk: swing each leg ±50° around hip x-axis, opposite phase
+  // Idle: small ankle wobble for "alive" feel
+  const legSwing = (Math.sin(phase) * 0.85) * w;
+  const legSwingOpp = (Math.sin(phase + Math.PI) * 0.85) * w;
+  lLeg.rotation.x = legSwing + Math.sin(phase * 0.4) * 0.03 * idleW;
+  rLeg.rotation.x = legSwingOpp - Math.sin(phase * 0.4) * 0.03 * idleW;
+
+  // ── Arms (counter-swing). Keep initial outward splay (set in makeArm). ──
+  if (lArm && rArm) {
+    lArm.rotation.x = Math.sin(phase + Math.PI) * 0.55 * w + 0.05;
+    rArm.rotation.x = Math.sin(phase) * 0.55 * w + 0.05;
+    lArm.rotation.z =  0.30;     // preserves splay (was overwriting to 0.10)
+    rArm.rotation.z = -0.30;
+  }
+
+  // ── Torso bob + forward lean when running ──
+  body.position.y = Math.abs(Math.sin(phase * 1)) * 0.05 * w;
+  body.rotation.x = w * 0.18;          // lean forward up to ~10° at full speed
+  // Slight lateral sway with each step (idle = breathing)
+  body.rotation.z = Math.sin(phase * 0.5) * 0.04 * w + Math.sin(phase * 0.3) * 0.02 * idleW;
+
+  // ── Kick: when charging shoot/pass, ramp one leg forward 35° over the wind-up ──
+  if (p.charging_action) {
+    ud.kickPhase = Math.min(1, (ud.kickPhase ?? 0) + dt * 4);
+    const k = ud.kickPhase;
+    const cock = Math.min(1, k * 1.6);
+    rLeg.rotation.x = -0.4 * cock;
+    body.rotation.y = -0.18 * cock;
+  } else {
+    if ((ud.kickPhase ?? 0) > 0) {
+      ud.kickPhase = Math.max(0, ud.kickPhase - dt * 5);
+      rLeg.rotation.x = 0.55 * ud.kickPhase;
+    }
+    body.rotation.y = 0;
   }
 }
 
@@ -2999,6 +3916,7 @@ function updateHUD() {
 
 // ───────────────────────── WebSocket game client ─────────────────────────
 let gameWS = null;
+let currentMatchId = null;
 let _lastWSState = null;     // most recent state snapshot from server
 let _serverBallTarget = new THREE.Vector3(0, 0.22, 0);
 
@@ -3043,6 +3961,14 @@ function _recordSnapshot(sv) {
 
 function connectGameWS(matchId) {
   if (gameWS) { gameWS.close(); gameWS = null; }
+  currentMatchId = matchId;
+  // 比赛开局时把当前 select 的速度推一次给后端，保持显示与实际一致
+  const initSpeed = Number(document.getElementById('speed-select').value);
+  fetch(`${API_BASE}/game/${matchId}/speed`, {
+    method: 'POST',
+    headers: {'Content-Type':'application/json'},
+    body: JSON.stringify({speed_mult: initSpeed}),
+  }).catch(() => {});
   // Reset recording for new match
   _stateRecording = [];
   if (state?.result) state.result.timeline = state.result.timeline || [];
@@ -3766,9 +4692,9 @@ function updateThoughtBubblesLite() {
 // ───────────────────────── Main tick ─────────────────────────
 const _doRender = () => SIMPLE_RENDER ? renderer.render(scene, camera) : composer.render();
 
-// Throttle to ~30 FPS. Backend broadcasts at 5 Hz so 60 FPS just wastes GPU
-// on identical frames between pushes. 30 FPS is plenty for smooth interpolation.
-const TARGET_FRAME_MS = 1000 / 30;
+// 60 FPS — backend now broadcasts at 10 Hz, so we have 6 frames per server push
+// to smoothly interpolate. 60 FPS is the minimum that reads as "real broadcast".
+const TARGET_FRAME_MS = 1000 / 60;
 let _lastRenderTs = 0;
 
 function tick(ts) {
@@ -4130,7 +5056,16 @@ document.getElementById("btn-play").addEventListener("click", () => {
   if (!state.playing) document.getElementById('mode-badge').classList.remove('show');
 });
 document.getElementById("speed-select").addEventListener("change", e => {
-  if (state) state.speed = Number(e.target.value);
+  const v = Number(e.target.value);
+  if (state) state.speed = v;
+  // LLM 模式：把档位推到后端，让 state.speed_mult 真的变。fallback 模式没有 matchId。
+  if (currentMatchId) {
+    fetch(`${API_BASE}/game/${currentMatchId}/speed`, {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify({speed_mult: v}),
+    }).catch(() => {});
+  }
 });
 document.getElementById("scrub").addEventListener("input", e => {
   if (!state) return;
@@ -4163,9 +5098,54 @@ document.getElementById("btn-next-clip").addEventListener("click", () => {
   _playReelClip(_reelClips[_reelIdx]);
 });
 document.getElementById("btn-exit-reel").addEventListener("click", exitReel);
+document.getElementById("btn-pause-playback").addEventListener("click", _togglePlaybackPause);
+
+// 速度按钮（回放速度，与比赛实时速度独立）
+document.querySelectorAll('#reel-nav .speed-row button').forEach(b => {
+  b.addEventListener('click', () => _setPlaybackSpeed(Number(b.dataset.spd)));
+});
+
+// 进度条点击 + 拖动
+(function setupScrubInteraction() {
+  const wrap = document.getElementById('scrub-wrap');
+  let dragging = false;
+  function pickT(clientX) {
+    const r = wrap.getBoundingClientRect();
+    const pct = Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+    return _playbackStartGameT + pct * (_playbackEndGameT - _playbackStartGameT);
+  }
+  wrap.addEventListener('mousedown', e => {
+    if (!_playbackActive) return;
+    dragging = true;
+    _seekPlayback(pickT(e.clientX));
+  });
+  addEventListener('mousemove', e => {
+    if (dragging) _seekPlayback(pickT(e.clientX));
+  });
+  addEventListener('mouseup', () => { dragging = false; });
+})();
 
 addEventListener('keydown', e => {
   if (!state) return;
+  // 回放中：空格 暂停，←/→ 跳到上一/下一事件
+  if (_playbackActive) {
+    if (e.key === ' ') { e.preventDefault(); _togglePlaybackPause(); return; }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      const tl = (state.result?.timeline || [])
+        .map(ev => ev.t)
+        .filter(t => t >= _playbackStartGameT && t <= _playbackEndGameT)
+        .sort((a,b) => a - b);
+      if (!tl.length) return;
+      if (e.key === 'ArrowLeft') {
+        const prev = [...tl].reverse().find(t => t < _playbackT - 0.5);
+        if (prev != null) _seekPlayback(prev - 1.5);
+      } else {
+        const next = tl.find(t => t > _playbackT + 0.5);
+        if (next != null) _seekPlayback(next - 1.5);
+      }
+      return;
+    }
+  }
   if (e.key === '1') { exitReel(); state.cameraMode = 'broadcast'; }
   else if (e.key === '2') { exitReel(); state.cameraMode = 'high'; }
   else if (e.key === '3') { exitReel(); state.cameraMode = 'follow'; }

@@ -59,6 +59,8 @@ class PlayerState:
     pos: list[float] = field(default_factory=lambda: [0.0, 0.0])
     target: list[float] = field(default_factory=lambda: [0.0, 0.0])
     base_pos: list[float] = field(default_factory=lambda: [0.0, 0.0])
+    # Current velocity for inertia-based movement (no instant turning)
+    vel: list[float] = field(default_factory=lambda: [0.0, 0.0])
     # Max distance from base_pos this player is allowed to roam (formation discipline)
     deviation_limit: float = 25.0
 

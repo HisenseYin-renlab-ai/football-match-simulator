@@ -10,9 +10,9 @@ from .ws_manager import manager
 
 log = logging.getLogger(__name__)
 
-TICK_S = 0.10
-BROADCAST_EVERY = 2    # broadcast every N ticks → 5 Hz
-LLM_CHECK_EVERY = 5    # run LLM scheduler every N ticks → every 0.5s
+TICK_S = 0.05          # 20 Hz physics tick — smoother movement, finer collisions
+BROADCAST_EVERY = 2    # broadcast every 2 ticks → 10 Hz to frontend
+LLM_CHECK_EVERY = 10   # run LLM scheduler every 10 ticks → every 0.5s (unchanged wall-clock)
 CELEBRATION_SECONDS = 9.0
 COMMENTARY_OBSERVE_EVERY = 7.0   # wall-clock seconds between idle "observation" lines
 
