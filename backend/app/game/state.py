@@ -73,7 +73,7 @@ class PlayerState:
     thought: str | None = None
     thought_ts: float = 0.0
     last_decision_ts: float = 0.0
-    decision_source: str = "?"    # "LLM" | "规则" | "反应"
+    decision_source: str = "?"    # "LLM" | "rule" | "reactive"
     last_intent: dict | None = None   # full LLM response kept as "current orders"
 
     # ── LLM inspection: what the player saw and how it replied ──

@@ -79,59 +79,57 @@ def _get_client() -> httpx.AsyncClient:
 
 
 # Per-team style prefixes — prepended to SYSTEM_PROMPT based on team identity.
-# Adds tactical character so 西班牙 plays differently from 荷兰.
+# Adds tactical character so Spain plays differently from the Netherlands.
 TEAM_STYLES = {
-    "西班牙": "球队风格：tiki-taka 控球短传，宁可保持球权，避免长传。频繁回传伊涅斯塔/哈维做组织。",
-    "荷兰":   "球队风格：4-3-3 反击足球，边路突破（罗本内切，扬马特上抢），快速纵向直塞找前锋范佩西。",
-    "Spain":  "球队风格：tiki-taka 短传渗透，尽量保持球权。",
-    "Netherlands": "球队风格：4-3-3 反击+边路突破，纵向直塞。",
+    "Spain":       "Team style: tiki-taka short-passing, keep possession at all costs, avoid long balls. Recycle the ball through Iniesta/Xavi.",
+    "Netherlands": "Team style: 4-3-3 counter-attacking, wing breaks (Robben cuts inside, Janmaat overlaps), quick vertical through-balls to van Persie.",
 }
 
 
 def _team_style_prefix(player: PlayerState, state: GameState) -> str:
-    name = (state.home_team if player.team == "home" else state.away_team).get("name_zh") \
-           or (state.home_team if player.team == "home" else state.away_team).get("name", "")
+    team = state.home_team if player.team == "home" else state.away_team
+    name = team.get("name", "")
     return TEAM_STYLES.get(name, "")
 
 
-SYSTEM_PROMPT = """你是足球运动员的AI大脑，根据场上态势做战术判断。
-坐标：x∈[-52.5,52.5] 长105m；z∈[-34,34] 宽68m。主队球门x=-52.5，攻x正方向；客队球门x=+52.5，攻x负方向。
-仅返回JSON：{"action":"<行动>","target_pos":[x,z],"target_player":"<名字可选>","thought":"12字内"}
+SYSTEM_PROMPT = """You are the AI brain of a football player. Make tactical decisions based on the current state of the pitch.
+Coordinates: x∈[-52.5,52.5] (length 105m); z∈[-34,34] (width 68m). Home goal at x=-52.5, attacks toward +x. Away goal at x=+52.5, attacks toward -x.
+Return JSON only: {"action":"<action>","target_pos":[x,z],"target_player":"<name optional>","thought":"max 8 words"}
 
-【持球时的动作】（**默认首选 pass / dribble**，绝大多数情况都是短传衔接，不要滥用 long_ball / through_pass / cross）
-- pass：短/中传给附近开阔队友（**理想 6-14m，最多 16m**，target_player 必填）—— **默认首选，至少 70% 的传球应该是 pass**
-- dribble：带球突破（target_pos 是 5-15m 远）
-- shoot：射门（**只在距对方球门 < 20m 且前方无人封堵时才用**；距离 > 22m 几乎不会进，别浪费球权）
-- through_pass：直塞（**仅在**: 你前方有人启动跑动 + 防线背后有空当；目标距离 ≤ 22m）
-- cross：传中（**仅在**: 你在边路靠近底线（|z|>14m 且过半场）+ 禁区里有 2+ 队友；其他情况禁用）
-- long_ball：长传转移（**仅在**: 守门员开球门球 / 任意球远距离转移 / 反击时前压队友无人盯防（≥25m）；普通持球禁用，否则会被强制改成短传）
-- shield：护球（被逼抢时原地慢移，target_pos = 当前位置）
+[Actions WITH the ball] (**default to pass / dribble** — most of the time you keep things simple; do NOT spam long_ball / through_pass / cross)
+- pass: short/medium pass to a nearby open teammate (**ideal 6-14m, max 16m**, target_player required) — **default choice, at least 70% of passes should be `pass`**
+- dribble: drive forward with the ball (target_pos is 5-15m ahead)
+- shoot: shoot on goal (**only when distance to opponent goal < 20m and no defender directly in front**; from > 22m you almost never score, don't waste possession)
+- through_pass: through-ball (**only when**: a teammate is making a forward run + space behind the defensive line; target distance ≤ 22m)
+- cross: cross into the box (**only when**: you are wide near the byline (|z|>14m, past halfway) AND there are 2+ teammates in the box; otherwise forbidden)
+- long_ball: switch of play (**only when**: GK goal kick / long free kick / counter-attack with an unmarked advanced teammate (≥25m); forbidden during normal possession or it will be forced down to a short pass)
+- shield: shield the ball (under pressure, move slowly in place, target_pos = current position)
 
-【无球时的动作】
-- move：自由跑位（去 target_pos）
-- position：保持战术位（去阵型基准位）
-- make_run：无球前插（向对方球门方向 15m+ 找空当）
-- press：高位逼抢（向最近对手冲）
-- tackle：抢断（target_player = 对手）
-- mark：盯防（target_player = 对手）
-- recover：退防（向自己球门方向跑）
+[Actions WITHOUT the ball]
+- move: free run (to target_pos)
+- position: hold tactical shape (to base position)
+- make_run: off-ball forward run (15m+ toward the opponent goal, find space)
+- press: high press (sprint toward the nearest opponent)
+- tackle: tackle (target_player = opponent)
+- mark: man-mark (target_player = opponent)
+- recover: track back toward your own goal
 
-【要点】
-- 用空间字段判断：前方对手多就传球别盘；前方少就 dribble/shoot
-- 战术状态决定优先级：进攻时 make_run/dribble/shoot 优先，防守时 press/recover/mark 优先
-- 能力值低别硬做（射 < 70 别远射，盘 < 70 别强突）
-- 体能 < 50 时减少 sprint/press，多 position/recover 等低强度
-- target_pos 选有意义的远点（不要站原地、不要回到自己刚才的位置）
-- thought 12字内，要有个性"""
+[Key points]
+- Use the spatial fields: many opponents in front → pass, don't dribble; few opponents → dribble/shoot
+- Tactical state sets priority: in attack prefer make_run/dribble/shoot, in defense prefer press/recover/mark
+- Don't push your stats: shooting < 70, no long shots; dribbling < 70, no forced 1v1s
+- Stamina < 50: reduce sprint/press, prefer position/recover
+- target_pos must be a meaningful point further away (don't stand still, don't go back to where you just came from)
+- thought: max 8 words, must have some personality"""
 
 
-CELEBRATION_PROMPT = """你是刚进球/失球的足球运动员。用一句话（不超过15字）描述你此刻的动作和情绪，再给出一个短口号。
+CELEBRATION_PROMPT = """You just scored or conceded a goal. In one short line (max 12 words) describe your current action and emotion, plus a short shout.
 
-必须仅返回JSON：
-{"action":"<动作关键词>","shout":"口号（15字内）","emotion":"<情绪关键词>"}
+Return JSON only:
+{"action":"<action keyword>","shout":"<shout, max 12 words>","emotion":"<emotion keyword>"}
 
-动作关键词从这几个挑（或你觉得更贴的）：run_to_corner(跑向角旗)、slide(滑跪)、kiss_badge(亲队徽)、arms_up(振臂高呼)、hug_teammate(拥抱队友)、kneel(单膝下跪)、cover_face(掩面)、hands_on_head(双手抱头)、protest(抱怨裁判)、walk_slow(低头走回半场)
-情绪关键词：joy / furious / stunned / proud / devastated / calm"""
+Action keywords (pick one or invent a closer one): run_to_corner, slide, kiss_badge, arms_up, hug_teammate, kneel, cover_face, hands_on_head, protest, walk_slow
+Emotion keywords: joy / furious / stunned / proud / devastated / calm"""
 
 
 # ─────────────────────────────── Context ────────────────────────────────
@@ -161,10 +159,10 @@ def _build_context(player: PlayerState, state: GameState) -> str:
         if d > 38:
             continue
         item = {
-            "名": p.name_zh,
-            "位": [round(p.pos[0], 1), round(p.pos[1], 1)],
-            "职": p.role,
-            "持球": p.has_ball,
+            "name": p.name,
+            "pos": [round(p.pos[0], 1), round(p.pos[1], 1)],
+            "role": p.role,
+            "has_ball": p.has_ball,
         }
         (near_mates if p.team == player.team else near_opps).append((d, item))
 
@@ -193,67 +191,67 @@ def _build_context(player: PlayerState, state: GameState) -> str:
 
     # Tactical state: who has the ball + how many of MY team are advanced
     if carrier and carrier.team == player.team:
-        team_phase = "我方进攻"
+        team_phase = "we_attack"
     elif carrier and carrier.team != player.team:
-        team_phase = "我方防守"
+        team_phase = "we_defend"
     else:
-        team_phase = "球权争夺"
+        team_phase = "loose_ball"
     advanced_mates = sum(
         1 for q in state.teammates(player)
         if q.role != "GK" and (q.pos[0] - 0) * dir_x > 15  # past midfield
     )
 
     ctx = {
-        "我": {
-            "名": player.name_zh,
-            "队": "主队" if player.team == "home" else "客队",
-            "职": player.role,
-            "能力": {
-                "速": player.stats.get("pace", 70),
-                "射": player.stats.get("shooting", 70),
-                "传": player.stats.get("passing", 70),
-                "盘": player.stats.get("dribbling", 70),
-                "防": player.stats.get("defending", 70),
+        "me": {
+            "name": player.name,
+            "team": "home" if player.team == "home" else "away",
+            "role": player.role,
+            "stats": {
+                "pace": player.stats.get("pace", 70),
+                "shooting": player.stats.get("shooting", 70),
+                "passing": player.stats.get("passing", 70),
+                "dribbling": player.stats.get("dribbling", 70),
+                "defending": player.stats.get("defending", 70),
             },
-            "体能": round(player.stamina),  # 0-100, < 50 累了, < 25 极度疲劳
-            "位置": [round(px, 1), round(pz, 1)],
-            "持球": player.has_ball,
-            "距对方球门": round(dist_to_opp_goal, 1),
-            "距本方球门": round(dist_to_own_goal, 1),
+            "stamina": round(player.stamina),  # 0-100, <50 tired, <25 exhausted
+            "pos": [round(px, 1), round(pz, 1)],
+            "has_ball": player.has_ball,
+            "dist_to_opp_goal": round(dist_to_opp_goal, 1),
+            "dist_to_own_goal": round(dist_to_own_goal, 1),
         },
-        "球": {
-            "位置": [round(bx, 1), round(bz, 1)],
-            "距我": round(ball_dist, 1),
-            "持球者": carrier.name_zh if carrier else "无",
+        "ball": {
+            "pos": [round(bx, 1), round(bz, 1)],
+            "dist_to_me": round(ball_dist, 1),
+            "carrier": carrier.name if carrier else "none",
         },
-        "附近队友": [x[1] for x in near_mates[:5]],
-        "附近对手": [x[1] for x in near_opps[:5]],
-        "空间": {
-            "前方对手数(12m)": in_front_opps,
-            "侧翼有队友": has_lateral_mate,
+        "nearby_teammates": [x[1] for x in near_mates[:5]],
+        "nearby_opponents": [x[1] for x in near_opps[:5]],
+        "space": {
+            "opponents_in_front_12m": in_front_opps,
+            "teammate_alongside": has_lateral_mate,
         },
-        "战术": {
-            "状态": team_phase,
-            "我方前压人数": advanced_mates,
-            "本方进攻方向": "x正(→)" if player.team == "home" else "x负(←)",
+        "tactics": {
+            "phase": team_phase,
+            "advanced_teammates": advanced_mates,
+            "attack_direction": "+x" if player.team == "home" else "-x",
         },
-        "赛况": {
-            "比分": f"{state.score[0]}:{state.score[1]}",
-            "时间": f"{int(state.game_time // 60)}:{int(state.game_time % 60):02d}",
+        "match": {
+            "score": f"{state.score[0]}:{state.score[1]}",
+            "time": f"{int(state.game_time // 60)}:{int(state.game_time % 60):02d}",
         },
-        "最近发生": _recent_events_summary(state, time.time()),
+        "recent_events": _recent_events_summary(state, time.time()),
     }
 
     # ── Set-piece context: tell the taker (and only the taker) how to handle it ──
     if state.restart_kind and player.has_ball:
-        ctx["定位球"] = {
-            "类型": {
-                "corner":    "角球 — 必须用 cross 把球传中到禁区找队友头球",
-                "throwin":   "界外球 — 用 pass 短传给最近的队友",
-                "goalkick":  "球门球 — 用 long_ball 长传给前压的中场或边锋",
-                "freekick":  "任意球 — 距球门近就 shoot，远就 pass 转移",
-                "penalty":   "点球 — 必须 shoot, target_pos 选门角",
-            }.get(state.restart_kind, "定位球"),
+        ctx["set_piece"] = {
+            "type": {
+                "corner":    "corner — must use cross to deliver into the box for a header",
+                "throwin":   "throw-in — short pass to the nearest teammate",
+                "goalkick":  "goal kick — long_ball to an advanced midfielder or winger",
+                "freekick":  "free kick — shoot if close, pass to switch play if far",
+                "penalty":   "penalty — must shoot, aim target_pos at a goal corner",
+            }.get(state.restart_kind, "set_piece"),
         }
 
     return json.dumps(ctx, ensure_ascii=False, separators=(",", ":"))
@@ -261,16 +259,16 @@ def _build_context(player: PlayerState, state: GameState) -> str:
 
 def _build_celebration_context(player: PlayerState, state: GameState,
                                scoring_team: str, scorer_name: str) -> str:
-    is_scorer = (player.name_zh == scorer_name)
-    role = "你" if is_scorer else ("你方队友" if player.team == scoring_team else "你方对手")
-    verb = "进球了" if player.team == scoring_team else "丢球了"
+    is_scorer = (player.name == scorer_name)
+    role = "you" if is_scorer else ("your teammate" if player.team == scoring_team else "your opponent")
+    verb = "scored" if player.team == scoring_team else "conceded"
     ctx = {
-        "我": {"名": player.name_zh, "职": player.role,
-               "队": "主队" if player.team == "home" else "客队"},
-        "事件": f"{role}({scorer_name}){verb}",
-        "是进球者": is_scorer,
-        "比分": f"{state.score[0]}:{state.score[1]}",
-        "时间": f"{int(state.game_time // 60)}分",
+        "me": {"name": player.name, "role": player.role,
+               "team": "home" if player.team == "home" else "away"},
+        "event": f"{role} ({scorer_name}) {verb}",
+        "is_scorer": is_scorer,
+        "score": f"{state.score[0]}:{state.score[1]}",
+        "time": f"{int(state.game_time // 60)}min",
     }
     return json.dumps(ctx, ensure_ascii=False, separators=(",", ":"))
 
@@ -481,10 +479,10 @@ def _fallback(player: PlayerState, state: GameState) -> dict:
         gx = goal_x_for(player.team)
         # If close to goal → shoot; else dribble toward goal
         if abs(gx - player.pos[0]) < 22 and abs(player.pos[1]) < 18:
-            return {"action": "shoot", "target_pos": [gx, player.pos[1] * 0.3], "thought": "我要射门"}
+            return {"action": "shoot", "target_pos": [gx, player.pos[1] * 0.3], "thought": "I'll shoot"}
         tx = player.pos[0] + (gx - player.pos[0]) * 0.3
         tz = player.pos[1] * 0.85
-        return {"action": "dribble", "target_pos": [round(tx, 1), round(tz, 1)], "thought": "向前推进"}
+        return {"action": "dribble", "target_pos": [round(tx, 1), round(tz, 1)], "thought": "drive forward"}
 
     # ── Support-runner: when our side has the ball and I'm a nearby outfield
     #    teammate, drift into the carrier's 8–10m short-pass radius so the
@@ -514,12 +512,12 @@ def _fallback(player: PlayerState, state: GameState) -> dict:
                 tz = carrier.pos[1] + offset_z
                 tx, tz = _clamp_to_formation(player, tx, tz)
                 return {"action": "position", "target_pos": [round(tx, 1), round(tz, 1)],
-                        "thought": "接应"}
+                        "thought": "support"}
 
     # Attacker: advance; defender: stay near base; all: lean toward ball
     tx = player.base_pos[0] + (bx - player.base_pos[0]) * 0.25
     tz = player.base_pos[1] + (bz - player.base_pos[1]) * 0.25
-    return {"action": "position", "target_pos": [round(tx, 1), round(tz, 1)], "thought": "保持阵型"}
+    return {"action": "position", "target_pos": [round(tx, 1), round(tz, 1)], "thought": "hold shape"}
 
 
 def _gk_decision(player: PlayerState, state: GameState) -> dict:
@@ -561,13 +559,13 @@ def _gk_decision(player: PlayerState, state: GameState) -> dict:
                 target_x = best.pos[0]
                 target_z = best.pos[1]
                 target_player_id = best.id
-                thought = f"大脚找{best.name_zh[:3]}"
+                thought = f"long ball to {best.name.split()[-1]}"
             else:
                 # Fallback: kick to wing where it's usually emptier
                 target_x = d * 22.0
                 target_z = random.choice([-22.0, 22.0])
                 target_player_id = None
-                thought = "大脚开球"
+                thought = "clear it long"
 
             # Pass distance affects speed; cap so it doesn't fly out of bounds
             pass_dist = math.hypot(target_x - player.pos[0], target_z - player.pos[1])
@@ -594,49 +592,49 @@ def _gk_decision(player: PlayerState, state: GameState) -> dict:
     return {
         "action": "position",
         "target_pos": [round(gx + offset, 1), round(tz, 1)],
-        "thought": "守住球门" if near_threat else "备战",
+        "thought": "guard the goal" if near_threat else "ready",
     }
 
 
 # ─────────────────────────────── Pretty print ───────────────────────────
 
-_ACTION_ZH = {
-    "shoot": "射门", "pass": "传球", "dribble": "带球",
-    "move": "跑位", "position": "站位", "tackle": "抢断", "mark": "盯防",
-    "idle": "待机", "celebrate": "庆祝", "dejected": "沮丧",
+_ACTION_LABEL = {
+    "shoot": "shoot", "pass": "pass", "dribble": "dribble",
+    "move": "move", "position": "position", "tackle": "tackle", "mark": "mark",
+    "idle": "idle", "celebrate": "celebrate", "dejected": "dejected",
     # Extended action set
-    "through_pass": "直塞", "cross": "传中", "long_ball": "长传",
-    "make_run": "前插", "press": "逼抢", "recover": "退防", "shield": "护球",
-    "chase": "追球",
+    "through_pass": "through", "cross": "cross", "long_ball": "long ball",
+    "make_run": "run", "press": "press", "recover": "recover", "shield": "shield",
+    "chase": "chase",
 }
 
 
 def _print_all_agents(state: GameState) -> None:
     mins = int(state.game_time // 60)
     secs = int(state.game_time % 60)
-    ht = state.home_team.get("name_zh") or state.home_team.get("name", "主队")
-    at = state.away_team.get("name_zh") or state.away_team.get("name", "客队")
+    ht = state.home_team.get("name", "Home")
+    at = state.away_team.get("name", "Away")
     ball_owner = state.player_by_id(state.ball.carrier_id)
-    owner_s = ball_owner.name_zh if ball_owner else f"[{state.ball.pos[0]:.0f},{state.ball.pos[2]:.0f}]"
+    owner_s = ball_owner.name if ball_owner else f"[{state.ball.pos[0]:.0f},{state.ball.pos[2]:.0f}]"
 
     W = 82
     lines = ["\033[2J\033[H", "─" * W]
     lines.append(
         f"  ⚽ {mins:02d}:{secs:02d}  \033[93m{ht}\033[0m  {state.score[0]} - {state.score[1]}  "
-        f"\033[96m{at}\033[0m   [{state.phase}]   球在: {owner_s}"
+        f"\033[96m{at}\033[0m   [{state.phase}]   ball: {owner_s}"
     )
     lines.append("─" * W)
 
     def row(p: PlayerState) -> str:
         ball_s = "⚽" if p.has_ball else "  "
         pos_s = f"({p.pos[0]:+5.1f},{p.pos[1]:+5.1f})"
-        act_zh = _ACTION_ZH.get(p.action, p.action)
-        src_map = {"LLM": "\033[92m", "回退": "\033[93m", "规则": "\033[96m", "?": "\033[90m"}
+        act_lbl = _ACTION_LABEL.get(p.action, p.action)
+        src_map = {"LLM": "\033[92m", "fallback": "\033[93m", "rule": "\033[96m", "?": "\033[90m"}
         src_c = src_map.get(p.decision_source, "\033[90m")
-        src_s = f"{src_c}{p.decision_source:<3}\033[0m"
+        src_s = f"{src_c}{p.decision_source:<8}\033[0m"
         thought = f'💭"{p.thought}"' if p.thought else ""
-        return (f"  {ball_s}#{p.jersey_number:<2} {p.name_zh:<8} [{p.role:<3}]"
-                f"  {pos_s}  {src_s} \033[97m{act_zh:<4}\033[0m  {thought}")
+        return (f"  {ball_s}#{p.jersey_number:<2} {p.name:<22} [{p.role:<3}]"
+                f"  {pos_s}  {src_s} \033[97m{act_lbl:<8}\033[0m  {thought}")
 
     lines.append(f"  \033[93m── {ht} ──\033[0m")
     for p in state.home_players:
@@ -710,8 +708,8 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
         )
         start_kick_charge(state, player, "shoot", target, speed, dur_ms)
         state.ball.shot_outcome = outcome
-        state.ball.shot_player_name = player.name_zh
-        state.add_event(f"{player.name_zh} 起脚射门！")
+        state.ball.shot_player_name = player.name
+        state.add_event(f"{player.name} shoots!")
 
     elif action == "pass" and player.has_ball and not player.charging_action:
         target_name = decision.get("target_player", "")
@@ -742,7 +740,7 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
             dur_ms = 220.0 + min(280.0, pass_dist * 5.0)
             start_kick_charge(state, player, "pass", lead, speed, dur_ms,
                               target_player_id=target.id)
-            state.add_event(f"{player.name_zh} 传球 → {target.name_zh}")
+            state.add_event(f"{player.name} passes to {target.name}")
 
     elif action in ("move", "dribble", "position"):
         pos = decision.get("target_pos")
@@ -756,7 +754,7 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
         target_name = decision.get("target_player", "")
         tackle_target = None
         for opp in state.opponents(player):
-            if opp.name_zh == target_name or opp.name == target_name:
+            if opp.name == target_name or opp.name == target_name:
                 tackle_target = opp
                 break
         if not tackle_target:
@@ -778,13 +776,13 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
                     state.ball.pos = [tackle_target.pos[0], 0.22, tackle_target.pos[1]]
                     state.ball.vel = [0.0, 0.0, 0.0]
                     state.ball.ignore_ms = 200
-                    state.add_event(f"{player.name_zh} 抢断成功！")
+                    state.add_event(f"{player.name} wins the tackle!")
 
     elif action == "mark":
         target_name = decision.get("target_player", "")
         opp = None
         for o in state.opponents(player):
-            if o.name_zh == target_name or o.name == target_name:
+            if o.name == target_name or o.name == target_name:
                 opp = o
                 break
         if not opp:
@@ -819,7 +817,7 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
             speed = 18.0 + passing * 7.0
             start_kick_charge(state, player, "pass", lead, speed, duration_ms=320,
                               target_player_id=target.id)
-            state.add_event(f"{player.name_zh} 传球 → {target.name_zh}")
+            state.add_event(f"{player.name} passes to {target.name}")
 
     elif action == "cross" and player.has_ball and not player.charging_action:
         # Cross from a wing into the box — high arc, central target.
@@ -839,7 +837,7 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
                 speed = 15.0 + passing * 6.0
                 start_kick_charge(state, player, "pass", lead, speed, duration_ms=260,
                                   target_player_id=short_target.id)
-                state.add_event(f"{player.name_zh} 传球 → {short_target.name_zh}")
+                state.add_event(f"{player.name} passes to {short_target.name}")
                 player.action = "pass"  # reflect actual execution to frontend
         else:
             passing = player.stats.get("passing", 70) / 100.0
@@ -848,21 +846,21 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
             speed = 16.0 + passing * 4.0
             start_kick_charge(state, player, "pass", [target_x, target_z], speed,
                               duration_ms=400)
-            state.add_event(f"{player.name_zh} 传球")
+            state.add_event(f"{player.name} crosses")
 
     elif action == "long_ball" and player.has_ball and not player.charging_action:
         target_name = decision.get("target_player", "")
         target = state.player_by_name(target_name, player.team) or _pick_advanced_mate(player, state)
         is_set_piece = state.restart_kind in ("goalkick", "freekick")
         is_keeper = player.role == "GK"
-        # 防长传暴走：同一队 6 秒内已经发过长传 → 这次强制 demote 到短传
+        # Long-ball anti-spam: if this team already played a long ball within 6s, demote to short pass
         recent_long_in_team = _count_recent_long_balls(state, player.team, window_s=6.0)
         cooldown_active = recent_long_in_team >= 1 and not is_set_piece and not is_keeper
         if target:
             tdist = math.hypot(target.pos[0] - player.pos[0], target.pos[1] - player.pos[1])
             qualifies_as_long = (tdist >= 25.0) or is_set_piece or is_keeper
             if cooldown_active or not qualifies_as_long:
-                # 距离不够、或本队已经在频繁长传 → 短传
+                # Distance too short or team is over-using long balls → fall back to short pass
                 short_target = _pick_pass_target(player, state, max_distance=16.0)
                 if short_target:
                     passing = player.stats.get("passing", 70) / 100.0
@@ -870,7 +868,7 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
                     speed = 15.0 + passing * 6.0
                     start_kick_charge(state, player, "pass", lead, speed, duration_ms=260,
                                       target_player_id=short_target.id)
-                    state.add_event(f"{player.name_zh} 传球 → {short_target.name_zh}")
+                    state.add_event(f"{player.name} passes to {short_target.name}")
                     player.action = "pass"
                 target = None
             else:
@@ -884,7 +882,7 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
                 speed = 22.0 + passing * 6.0
                 start_kick_charge(state, player, "pass", lead, speed, duration_ms=500,
                                   target_player_id=target.id)
-                state.add_event(f"{player.name_zh} 传球 → {target.name_zh}")
+                state.add_event(f"{player.name} passes to {target.name}")
                 _mark_long_ball(state, player.team)
 
     elif action == "shield":
@@ -922,7 +920,7 @@ def _apply_decision(player: PlayerState, decision: dict, state: GameState, sourc
         target_name = decision.get("target_player", "")
         opp = None
         for o in state.opponents(player):
-            if o.name_zh == target_name or o.name == target_name:
+            if o.name == target_name or o.name == target_name:
                 opp = o; break
         if not opp:
             carrier = state.player_by_id(state.ball.carrier_id)
@@ -1059,7 +1057,7 @@ async def run_decision_round(state: GameState) -> None:
             continue
         if p.role == "GK":
             dec = _gk_decision(p, state)
-            _apply_decision(p, dec, state, source="规则")
+            _apply_decision(p, dec, state, source="rule")
             p.last_decision_ts = now
 
     # 2) Bootstrap: anyone who never had a decision gets an immediate rule default,
@@ -1069,7 +1067,7 @@ async def run_decision_round(state: GameState) -> None:
             continue
         if p.last_decision_ts == 0.0:
             dec = _fallback(p, state)
-            _apply_decision(p, dec, state, source="规则")
+            _apply_decision(p, dec, state, source="rule")
             # Do NOT set last_decision_ts=now — we want LLM to fire ASAP below.
 
     # 3) Pick due players for LLM refresh
@@ -1129,7 +1127,7 @@ async def _refresh_one(player: PlayerState, state: GameState) -> None:
             _apply_decision(player, result, state, source="LLM")
         player.last_decision_ts = time.time()
     except Exception as e:
-        log.warning("_refresh_one(%s) error: %s: %s", player.name_zh, type(e).__name__, e)
+        log.warning("_refresh_one(%s) error: %s: %s", player.name, type(e).__name__, e)
     finally:
         _inflight[player.id] = False
 
@@ -1156,39 +1154,39 @@ async def run_celebration_round(state: GameState, scoring_team: str, scorer_name
             continue
         player, result = item
         if result:
-            is_scorer = (player.name_zh == scorer_name)
+            is_scorer = (player.name == scorer_name)
             _apply_celebration(player, result, is_scorer)
 
 
 # ─────────────────────────── Commentary ────────────────────────────────
 
-COMMENTARY_PROMPT = """你是中文足球解说员，风格像詹俊或贺炜，要有现场感和感染力。
-任务：根据当前比赛实况给出 1 句中文解说（最多 30 字）。
-要求：
-- 语气随场景变化：进球激情、险情紧张、平稳推进沉稳、长时间无事件可点评战术
-- 直接说人名/球队名（已给出），不要"那位球员""主队"这种泛指
-- 不要重复刚才提到过的事件（避免"又是""再次"除非真的连续发生）
-- 不要解说视野外内容
-仅返回 JSON：{"text":"<解说原文>"}"""
+COMMENTARY_PROMPT = """You are an English-language football commentator with the energy of Peter Drury or Martin Tyler. Bring the moment to life.
+Task: produce ONE line of live commentary (max 20 words) for the current scene.
+Requirements:
+- Match the tone to the scene: passionate on goals, tense on chances, measured on build-up; comment on tactics during quiet stretches
+- Use the actual player and team names provided (no "that player", no "the home side")
+- Don't repeat an event that was just called (avoid "again", "once more" unless it really just happened)
+- Don't describe anything off-camera
+Return JSON only: {"text":"<your line>"}"""
 
 
 def _build_commentary_context(state: GameState, kind: str, hint: str | None) -> str:
     mins = int(state.game_time // 60)
     secs = int(state.game_time % 60)
     carrier = state.player_by_id(state.ball.carrier_id)
-    home_zh = state.home_team.get("name_zh") or state.home_team.get("name", "主队")
-    away_zh = state.away_team.get("name_zh") or state.away_team.get("name", "客队")
+    home_name = state.home_team.get("name", "Home")
+    away_name = state.away_team.get("name", "Away")
     recent = [ev.text for ev in state.recent_events[-4:]]
     ctx = {
-        "时间": f"{mins:02d}:{secs:02d}",
-        "比分": f"{home_zh} {state.score[0]} - {state.score[1]} {away_zh}",
-        "场景": kind,
-        "提示": hint or "",
-        "持球": (carrier.name_zh + "（" + ("主队" if carrier.team == "home" else "客队") + "）") if carrier else "无人",
-        "控球方": ("主队" if state.possession == "home" else "客队") if state.possession else "争夺中",
-        "最近事件": recent,
-        "射门": [state.home_shots, state.away_shots],
-        "角球": [state.home_corners, state.away_corners],
+        "time": f"{mins:02d}:{secs:02d}",
+        "score": f"{home_name} {state.score[0]} - {state.score[1]} {away_name}",
+        "scene": kind,
+        "hint": hint or "",
+        "carrier": (carrier.name + " (" + ("home" if carrier.team == "home" else "away") + ")") if carrier else "none",
+        "possession": ("home" if state.possession == "home" else "away") if state.possession else "contested",
+        "recent_events": recent,
+        "shots": [state.home_shots, state.away_shots],
+        "corners": [state.home_corners, state.away_corners],
     }
     return json.dumps(ctx, ensure_ascii=False, separators=(",", ":"))
 
@@ -1207,7 +1205,7 @@ async def run_commentary(state: GameState, kind: str = "observe", hint: str | No
         if not result:
             return None
         text = (result.get("text") or "").strip()
-        if not text or len(text) > 80:
+        if not text or len(text) > 200:
             return None
         return text
     except (asyncio.TimeoutError, Exception) as e:

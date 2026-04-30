@@ -66,7 +66,6 @@ def predict_match(home_team_id: int, away_team_id: int, seed: int | None = None)
         return {
             "id": p["id"],
             "name": p["full_name"],
-            "name_zh": p.get("name_zh"),
             "position": p["position"],
             "jersey_number": p.get("jersey_number"),
             "overall": p.get("overall"),
@@ -77,10 +76,10 @@ def predict_match(home_team_id: int, away_team_id: int, seed: int | None = None)
         "final_score": {"home": home_score, "away": away_score},
         "probability": score_prob,
         "win_probabilities": {"home": p_home_win, "draw": p_draw, "away": p_away_win},
-        "home_team": {"id": home["id"], "name": home["name"], "name_zh": home["name_zh"],
+        "home_team": {"id": home["id"], "name": home["name"],
                       "country_code": home["country_code"], "primary_color": home["primary_color"],
                       "secondary_color": home["secondary_color"]},
-        "away_team": {"id": away["id"], "name": away["name"], "name_zh": away["name_zh"],
+        "away_team": {"id": away["id"], "name": away["name"],
                       "country_code": away["country_code"], "primary_color": away["primary_color"],
                       "secondary_color": away["secondary_color"]},
         "lineups": {

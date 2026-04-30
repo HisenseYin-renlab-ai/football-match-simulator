@@ -220,7 +220,7 @@ def _state_snapshot(state: GameState) -> dict:
             "action": p.action,
             "team": p.team,
             "role": p.role,
-            "name_zh": p.name_zh,
+            "name": p.name,
             "jersey_number": p.jersey_number,
             "decision_source": p.decision_source,
             "thought": p.thought if (now - p.thought_ts) < 6.0 else None,
@@ -340,7 +340,7 @@ def _maybe_substitute(state: GameState, team: str) -> None:
         state.stoppage_second_half += 30.0
     else:
         state.stoppage_first_half += 30.0
-    state.add_event(f"⇄ 换人：{new_p.name_zh} → {out.name_zh}（体能 {int(out.stamina)}）")
+    state.add_event(f"⇄ Substitution: {new_p.name} ← {out.name} (stamina {int(out.stamina)})")
 
 
 async def _handle_goal(state: GameState, match_id: str, goal_ev: dict) -> None:
@@ -429,12 +429,12 @@ async def run_game(match_id: str) -> None:
             goal_ev = check_goal(state)
             if goal_ev:
                 state.add_event(
-                    f"⚽ {goal_ev.get('player','?')} 进球！{goal_ev['score'][0]}:{goal_ev['score'][1]}"
+                    f"⚽ {goal_ev.get('player','?')} scores! {goal_ev['score'][0]}:{goal_ev['score'][1]}"
                 )
                 # Fire goal commentary (won't block the goal-handling pipeline)
                 asyncio.create_task(_fire_commentary(
                     match_id, state, "goal",
-                    hint=f"{goal_ev.get('player','?')} 进球，{goal_ev['score'][0]}:{goal_ev['score'][1]}"
+                    hint=f"{goal_ev.get('player','?')} scores, {goal_ev['score'][0]}:{goal_ev['score'][1]}"
                 ))
                 await _handle_goal(state, match_id, goal_ev)
                 tick_n += 1
@@ -480,9 +480,9 @@ async def run_game(match_id: str) -> None:
                 await manager.broadcast(match_id, {
                     "type": "event",
                     "event": {"type": "halftime",
-                              "detail": f"上半场结束（补时 {stoppage_min} 分钟）"},
+                              "detail": f"Half time (+{stoppage_min} min stoppage)"},
                 })
-                state.add_event(f"📋 上半场结束（补时 {stoppage_min} 分钟）")
+                state.add_event(f"📋 Half time (+{stoppage_min} min stoppage)")
                 await asyncio.sleep(3.0)
                 _reset_after_goal(state, "away")
                 state.is_second_half = True
@@ -500,7 +500,7 @@ async def run_game(match_id: str) -> None:
                     "type": "event",
                     "event": {
                         "type": "fulltime",
-                        "detail": f"全场结束 {state.score[0]}:{state.score[1]}（补时 {stoppage_min} 分）",
+                        "detail": f"Full time {state.score[0]}:{state.score[1]} (+{stoppage_min} min stoppage)",
                         "score": list(state.score),
                     },
                 })

@@ -118,7 +118,7 @@ def _update_ball(state: GameState, dt: float) -> None:
                     b.pos[0] = p.pos[0] + nx * 0.7
                     b.pos[2] = p.pos[1] + nz * 0.7
                     b.ignore_ms = 200  # cooldown so it doesn't ping-pong inside body
-                    state.add_event(f"⚠️ {p.name_zh} 用身体挡住！")
+                    state.add_event(f"⚠️ {p.name} blocks with the body!")
                     break
 
     # Ground bounce — only damp horizontal on the actual landing tick (vy < 0).
@@ -165,8 +165,8 @@ def _update_ball(state: GameState, dt: float) -> None:
         # Pending shot outcome resolves here for "off" / "post"
         if b.shot_outcome:
             outcome_msg = {
-                "off":  f"⚽ {b.shot_player_name or '?'} 的射门偏出！",
-                "post": f"⚽ {b.shot_player_name or '?'} 击中门柱！",
+                "off":  f"⚽ {b.shot_player_name or '?'} fires it wide!",
+                "post": f"⚽ {b.shot_player_name or '?'} hits the post!",
             }.get(b.shot_outcome)
             if outcome_msg:
                 state.add_event(outcome_msg)
@@ -204,16 +204,16 @@ def _award_foul(state: GameState, fouler: PlayerState, victim: PlayerState) -> N
         fouler.yellow_cards += 1
         if fouler.yellow_cards >= 2:
             fouler.red_card = True
-            state.add_event(f"🟥 红牌 - {fouler.name_zh}（两黄变一红）")
+            state.add_event(f"🟥 Red card - {fouler.name} (second yellow)")
         else:
-            state.add_event(f"🟨 黄牌 - {fouler.name_zh}")
+            state.add_event(f"🟨 Yellow card - {fouler.name}")
     # Direct red card on 1% of fouls (very rare but possible)
     elif random.random() < 0.01:
         fouler.red_card = True
-        state.add_event(f"🟥 直接红牌 - {fouler.name_zh}")
+        state.add_event(f"🟥 Straight red - {fouler.name}")
 
     if is_in_box:
-        state.add_event(f"⚠️ 点球！{fouler.name_zh} 在禁区内犯规")
+        state.add_event(f"⚠️ Penalty! {fouler.name} fouls inside the box")
         # Set up penalty spot (11m from goal line)
         pk_x = own_goal_x + (11 if own_goal_x < 0 else -11)
         spot_x, spot_z = pk_x, 0.0
@@ -239,7 +239,7 @@ def _award_foul(state: GameState, fouler: PlayerState, victim: PlayerState) -> N
                 # Attackers other than taker also wait outside arc
                 q.pos = [box_x_max if own_goal_x < 0 else box_x_min, q.pos[1]]
     else:
-        state.add_event(f"⚠️ 任意球 - {fouler.name_zh} 犯规 ({victim.name_zh})")
+        state.add_event(f"⚠️ Free kick - {fouler.name} fouls {victim.name}")
         # Form a 3-player wall 9.15m from the ball, between ball and own goal
         defenders = [p for p in state.all_players
                      if p.team == fouler.team and p.role != "GK" and not p.red_card]
@@ -262,7 +262,7 @@ def _award_foul(state: GameState, fouler: PlayerState, victim: PlayerState) -> N
             defender.target = list(wall_pos)
             # Suppress LLM input until restart ends — they should hold the wall
             defender.last_decision_ts = time.time() + 4.0
-            defender.thought = "人墙"
+            defender.thought = "wall"
             defender.thought_ts = time.time()
 
     # Award the free kick spot to the victim's team
@@ -322,7 +322,7 @@ def _award_set_piece(state: GameState, out_x: bool, out_z: bool) -> None:
                 state.home_corners += 1
             else:
                 state.away_corners += 1
-            state.add_event(f"🚩 角球 - {give_to_name(state, give_to)}")
+            state.add_event(f"🚩 Corner - {give_to_name(state, give_to)}")
         else:
             # Last toucher pushed ball over OPPONENT'S end line → GOAL KICK for opponent
             kind = "goalkick"
@@ -330,7 +330,7 @@ def _award_set_piece(state: GameState, out_x: bool, out_z: bool) -> None:
             # Spot in 6-yard box on the side ball went out
             z_sign = 1 if bz > 0 else -1
             spot = [x_sign * (FIELD_W / 2 - 5.5), z_sign * 5.0]
-            state.add_event(f"⚽ 球门球 - {give_to_name(state, give_to)}")
+            state.add_event(f"⚽ Goal kick - {give_to_name(state, give_to)}")
     else:
         # Side line crossed → THROW-IN for the team that didn't last touch
         kind = "throwin"
@@ -338,7 +338,7 @@ def _award_set_piece(state: GameState, out_x: bool, out_z: bool) -> None:
         # Clamp ball to side line at exit z
         spot = [max(-FIELD_W / 2 + 1, min(FIELD_W / 2 - 1, bx)),
                 math.copysign(FIELD_H / 2 - 0.3, bz)]
-        state.add_event(f"⚪ 界外球 - {give_to_name(state, give_to)}")
+        state.add_event(f"⚪ Throw-in - {give_to_name(state, give_to)}")
 
     state.ball.pos = [spot[0], 0.22, spot[1]]
     state.ball.vel = [0.0, 0.0, 0.0]
@@ -478,7 +478,7 @@ def _setup_set_piece_positions(state: GameState, taker: PlayerState,
 
 def give_to_name(state: GameState, team: str) -> str:
     t = state.home_team if team == "home" else state.away_team
-    return t.get("name_zh") or t.get("name", team)
+    return t.get("name", team)
 
 
 def _reset_loose_ball(state: GameState) -> None:
@@ -814,13 +814,13 @@ def _tick_charges(state: GameState, dt: float) -> None:
                         "line_x": round(offside_line_x, 1),
                         "receiver_x": round(receiver.pos[0], 1),
                         "receiver_z": round(receiver.pos[1], 1),
-                        "receiver_name": receiver.name_zh,
+                        "receiver_name": receiver.name,
                     }
                     spot_x, spot_z = receiver.pos[0], receiver.pos[1]
                     award_offside_freekick(state, p.team, spot_x, spot_z)
-                    state.add_event(f"⚠️ 越位 - {receiver.name_zh}")
+                    state.add_event(f"⚠️ Offside - {receiver.name}")
                     log.info("OFFSIDE: %s tried to pass to %s (offside)",
-                             p.name_zh, receiver.name_zh)
+                             p.name, receiver.name)
                     _clear_charge(p)
                     continue
 
@@ -991,7 +991,7 @@ def _reactive_behaviors(state: GameState, dt: float) -> None:
                     state.ball.pos = [carrier.pos[0] - 0.5, 0.22, carrier.pos[1]]
                     state.ball.vel = [random.uniform(-2, 2), 0.0, random.uniform(-2, 2)]
                     state.ball.ignore_ms = 250
-                    state.add_event(f"⚠️ {challenger.name_zh} 抢断 {carrier.name_zh}！")
+                    state.add_event(f"⚠️ {challenger.name} dispossesses {carrier.name}!")
                     challenger.last_decision_ts = 0.0
                     for q in state.all_players:
                         if q.team == challenger.team and q.id != challenger.id:
@@ -1077,10 +1077,10 @@ def _reactive_behaviors(state: GameState, dt: float) -> None:
                 )
                 start_kick_charge(state, carrier, "shoot", target, speed, dur_ms)
                 state.ball.shot_outcome = outcome
-                state.ball.shot_player_name = carrier.name_zh
+                state.ball.shot_player_name = carrier.name
                 carrier.reactive_override = "auto_shoot"
                 carrier.action = "shoot"
-                state.add_event(f"{carrier.name_zh} 抓住机会起脚！")
+                state.add_event(f"{carrier.name} seizes the chance and shoots!")
 
     # ── Rule 3: AUTO-PASS (under pressure) ──
     # Ball carrier being pressed AND has an open teammate → quick SHORT pass.
@@ -1133,7 +1133,7 @@ def _reactive_behaviors(state: GameState, dt: float) -> None:
                 carrier.action = "pass"
                 # Receiver gets a grace period — won't be auto-passed-on for 2.5s
                 best_mate.no_auto_pass_until = now + AUTO_PASS_RECEIVER_GRACE
-                state.add_event(f"{carrier.name_zh} 急传 {best_mate.name_zh}")
+                state.add_event(f"{carrier.name} quick pass to {best_mate.name}")
 
     # ── Rule 4: CLOSE DOWN — defenders mark the carrier when they're the nearest opponent ──
     if carrier and not carrier.charging_action:
@@ -1235,8 +1235,8 @@ def _check_possession(state: GameState) -> None:
             state.player_by_id(b.last_kicker_id).team == "home" else "away"
         ):
             outcome_msg = {
-                "saved": f"⚽ {b.shot_player_name or '?'} 的射门被门将神勇扑出！",
-                "blocked": f"⚽ {b.shot_player_name or '?'} 的射门被封堵！",
+                "saved": f"⚽ {b.shot_player_name or '?'} sees the keeper pull off a great save!",
+                "blocked": f"⚽ {b.shot_player_name or '?'} sees the shot blocked!",
             }.get(b.shot_outcome)
             if outcome_msg:
                 state.add_event(outcome_msg)
@@ -1335,7 +1335,7 @@ def check_goal(state: GameState) -> dict | None:
         _reset_after_goal(state, "away")
         return {
             "type": "goal", "team": "home",
-            "player": scorer.name_zh if scorer else "?",
+            "player": scorer.name if scorer else "?",
             "score": list(state.score),
         }
 
@@ -1347,7 +1347,7 @@ def check_goal(state: GameState) -> dict | None:
         _reset_after_goal(state, "home")
         return {
             "type": "goal", "team": "away",
-            "player": scorer.name_zh if scorer else "?",
+            "player": scorer.name if scorer else "?",
             "score": list(state.score),
         }
 

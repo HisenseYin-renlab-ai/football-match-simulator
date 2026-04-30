@@ -364,7 +364,7 @@
     }
     .mode-badge.show { display: block; }
 
-    /* ── LLM 思维气泡 ── */
+    /* ── LLM thought bubble ── */
     .thought-bubble {
       position: absolute;
       background: rgba(10,14,20,0.88);
@@ -411,7 +411,7 @@
     }
     @keyframes bubble-in { from { opacity:0; transform:translate(-50%,-80%); } to { opacity:1; transform:translate(-50%,-100%); } }
 
-    /* ── AI 状态指示器 ── */
+    /* ── AI status indicator ── */
     #ai-badge {
       top: 108px; right: 12px;
       position: absolute;
@@ -422,7 +422,7 @@
       pointer-events: none;
     }
 
-    /* ── 球员状态面板 ── */
+    /* ── Player status panel ── */
     #player-panel {
       position: absolute;
       top: 56px; left: 0;
@@ -616,32 +616,32 @@
   <!-- Full-time summary card -->
   <div id="match-summary" class="hidden">
     <div class="summary-card">
-      <div class="summary-title">全场结束 · Full Time</div>
+      <div class="summary-title">Full Time</div>
       <div class="summary-score-row">
         <div class="summary-team">
           <div class="summary-team-badge" id="sum-home-badge">?</div>
-          <div class="summary-team-name" id="sum-home-name">主队</div>
+          <div class="summary-team-name" id="sum-home-name">Home</div>
         </div>
         <div class="summary-final-score" id="sum-final-score">0 - 0</div>
         <div class="summary-team">
           <div class="summary-team-badge" id="sum-away-badge">?</div>
-          <div class="summary-team-name" id="sum-away-name">客队</div>
+          <div class="summary-team-name" id="sum-away-name">Away</div>
         </div>
       </div>
       <div class="summary-stats">
-        <div class="l-val" id="sum-shots-l">0</div><div class="label">射门</div><div class="r-val" id="sum-shots-r">0</div>
-        <div class="l-val" id="sum-corners-l">0</div><div class="label">角球</div><div class="r-val" id="sum-corners-r">0</div>
-        <div class="l-val" id="sum-fouls-l">0</div><div class="label">犯规</div><div class="r-val" id="sum-fouls-r">0</div>
-        <div class="l-val" id="sum-poss-l">50%</div><div class="label">控球率</div><div class="r-val" id="sum-poss-r">50%</div>
+        <div class="l-val" id="sum-shots-l">0</div><div class="label">Shots</div><div class="r-val" id="sum-shots-r">0</div>
+        <div class="l-val" id="sum-corners-l">0</div><div class="label">Corners</div><div class="r-val" id="sum-corners-r">0</div>
+        <div class="l-val" id="sum-fouls-l">0</div><div class="label">Fouls</div><div class="r-val" id="sum-fouls-r">0</div>
+        <div class="l-val" id="sum-poss-l">50%</div><div class="label">Possession</div><div class="r-val" id="sum-poss-r">50%</div>
       </div>
       <div class="summary-mvp">
         <div class="summary-mvp-label">⭐ Man of the Match</div>
         <div class="summary-mvp-name" id="sum-mvp">—</div>
       </div>
       <div class="summary-actions">
-        <button id="sum-replay-btn">▶ 看回放</button>
-        <button id="sum-reel-btn">✦ 精彩集锦</button>
-        <button class="secondary" id="sum-close-btn">关闭</button>
+        <button id="sum-replay-btn">▶ Replay</button>
+        <button id="sum-reel-btn">✦ Highlights</button>
+        <button class="secondary" id="sum-close-btn">Close</button>
       </div>
     </div>
   </div>
@@ -651,32 +651,32 @@
     <div class="intro-row">
       <div class="intro-team intro-team-home">
         <div class="intro-badge" id="intro-home-badge">?</div>
-        <div class="intro-name" id="intro-home-name">主队</div>
+        <div class="intro-name" id="intro-home-name">Home</div>
       </div>
       <div class="intro-vs">VS</div>
       <div class="intro-team intro-team-away">
         <div class="intro-badge" id="intro-away-badge">?</div>
-        <div class="intro-name" id="intro-away-name">客队</div>
+        <div class="intro-name" id="intro-away-name">Away</div>
       </div>
     </div>
     <div class="intro-stadium">Ren_lab Stadium · Live</div>
   </div>
   <div id="thoughts-container" style="position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:5;"></div>
-  <div id="ai-badge" class="hud">🤖 LLM 模式</div>
+  <div id="ai-badge" class="hud">🤖 LLM Mode</div>
 
   <div class="hud top-bar">
     <h1 style="font-weight:800;letter-spacing:1px;"><span style="color:#FFC72C;">Ren_lab</span> <span style="color:#cfd5e0;font-weight:500;font-size:12px;letter-spacing:2px;margin-left:6px;">⚽ FOOTBALL TACTICAL THEATER</span></h1>
     <div class="controls">
-      <label>主队 <select id="home-team"></select></label>
+      <label>Home <select id="home-team"></select></label>
       <span style="opacity:.5">vs</span>
-      <label>客队 <select id="away-team"></select></label>
-      <button class="primary" id="btn-simulate">开始模拟</button>
-      <button id="btn-players">👥 球员状态</button>
-      <button id="btn-lite" title="切换 2D 俯视轻量模式">2D 轻量</button>
-      <button id="btn-resim" disabled>再模拟</button>
-      <button id="btn-replay" disabled>▶ 看回放</button>
-      <button id="btn-reel" disabled>✦ 精彩集锦</button>
-      <label style="color:var(--muted);font-size:12px;">速度
+      <label>Away <select id="away-team"></select></label>
+      <button class="primary" id="btn-simulate">Start Match</button>
+      <button id="btn-players">👥 Players</button>
+      <button id="btn-lite" title="Switch to 2D top-down lite mode">2D Lite</button>
+      <button id="btn-resim" disabled>Re-simulate</button>
+      <button id="btn-replay" disabled>▶ Replay</button>
+      <button id="btn-reel" disabled>✦ Highlights</button>
+      <label style="color:var(--muted);font-size:12px;">Speed
         <select id="speed-select">
           <option value="1">1x</option>
           <option value="2">2x</option>
@@ -689,50 +689,50 @@
   </div>
 
   <div class="hud scoreboard">
-    <div class="team"><span class="swatch" id="home-swatch"></span><span id="home-label">主队</span><span class="formation-tag" id="home-form"></span></div>
+    <div class="team"><span class="swatch" id="home-swatch"></span><span id="home-label">Home</span><span class="formation-tag" id="home-form"></span></div>
     <div style="text-align:center">
       <div class="score" id="score-display">0 - 0</div>
       <div class="clock" id="clock">00:00</div>
     </div>
-    <div class="team"><span class="formation-tag" id="away-form"></span><span id="away-label">客队</span><span class="swatch" id="away-swatch"></span></div>
+    <div class="team"><span class="formation-tag" id="away-form"></span><span id="away-label">Away</span><span class="swatch" id="away-swatch"></span></div>
   </div>
 
   <div class="hud cam-hint">
-    机位: <kbd>1</kbd> 转播 <kbd>2</kbd> 高空 <kbd>3</kbd> 跟球 <kbd>0</kbd> 自由 (拖动+滚轮)  &nbsp;|&nbsp; <kbd>H</kbd> 集锦 <kbd>R</kbd> 回放 <kbd>Esc</kbd> 退出
+    Camera: <kbd>1</kbd> Broadcast <kbd>2</kbd> Aerial <kbd>3</kbd> Follow ball <kbd>0</kbd> Free (drag+wheel)  &nbsp;|&nbsp; <kbd>H</kbd> Highlights <kbd>R</kbd> Replay <kbd>Esc</kbd> Exit
   </div>
 
-  <!-- 球员状态面板 -->
+  <!-- Player status panel -->
   <div id="player-panel" class="hidden">
     <div id="player-panel-header">
-      <span>👥 球员实时状态</span>
+      <span>👥 Live Player Status</span>
       <button id="player-panel-close">✕</button>
     </div>
     <div id="player-panel-body">
-      <div style="color:var(--muted);padding:20px;text-align:center;font-size:12px;">开始模拟后显示</div>
+      <div style="color:var(--muted);padding:20px;text-align:center;font-size:12px;">Available after match starts</div>
     </div>
   </div>
 
   <!-- LLM Inspector drawer -->
   <div id="llm-inspector">
     <div id="llm-inspector-header">
-      <div id="llm-inspector-title">🧠 LLM 详情</div>
+      <div id="llm-inspector-title">🧠 LLM Details</div>
       <button id="llm-inspector-close">✕</button>
     </div>
     <div id="llm-inspector-body">
-      <div style="color:var(--muted);text-align:center;padding:24px 0;font-size:11px;">点击左侧球员行的「🧠」查看</div>
+      <div style="color:var(--muted);text-align:center;padding:24px 0;font-size:11px;">Click the 🧠 icon on a player row</div>
     </div>
   </div>
 
   <div class="hud commentary-panel" id="commentary-panel">
     <div class="commentary-header">
-      <h2>实况解说</h2>
+      <h2>Live Commentary</h2>
       <div style="display:flex;gap:4px;">
-        <button class="commentary-collapse-btn" id="tts-toggle-btn" title="解说语音开关">🔊</button>
-        <button class="commentary-collapse-btn" id="commentary-collapse-btn" title="收起/展开">▾</button>
+        <button class="commentary-collapse-btn" id="tts-toggle-btn" title="Toggle commentary voice">🔊</button>
+        <button class="commentary-collapse-btn" id="commentary-collapse-btn" title="Collapse / expand">▾</button>
       </div>
     </div>
     <div class="commentator-subs" id="commentator-subs"></div>
-    <div class="log" id="log"><div style="color:var(--muted);padding:20px 0;text-align:center;">选择球队后点"开始模拟"</div></div>
+    <div class="log" id="log"><div style="color:var(--muted);padding:20px 0;text-align:center;">Pick two teams then click "Start Match"</div></div>
     <div class="stats" id="stats"></div>
   </div>
 
@@ -746,9 +746,9 @@
   <div class="hud reel-label" id="reel-label"></div>
   <div class="hud reel-nav" id="reel-nav">
     <div class="row">
-      <button id="btn-prev-clip" title="上一段">◀</button>
-      <button id="btn-pause-playback" title="暂停/播放 (空格)">⏸</button>
-      <button id="btn-next-clip" title="下一段">▶</button>
+      <button id="btn-prev-clip" title="Previous clip">◀</button>
+      <button id="btn-pause-playback" title="Pause / play (Space)">⏸</button>
+      <button id="btn-next-clip" title="Next clip">▶</button>
       <span class="clip-idx" id="clip-idx">1 / 1</span>
       <div class="scrub-wrap" id="scrub-wrap">
         <div class="scrub-track">
@@ -757,10 +757,10 @@
         </div>
       </div>
       <span class="t-readout" id="playback-readout">00:00 / 00:00</span>
-      <button id="btn-exit-reel" style="margin-left:6px;color:#ff7b72;">✕ 退出</button>
+      <button id="btn-exit-reel" style="margin-left:6px;color:#ff7b72;">✕ Exit</button>
     </div>
     <div class="row speed-row">
-      <span>速度</span>
+      <span>Speed</span>
       <button data-spd="0.25">0.25×</button>
       <button data-spd="0.5">0.5×</button>
       <button data-spd="1">1×</button>
@@ -769,7 +769,7 @@
       <button data-spd="8">8×</button>
     </div>
   </div>
-  <div class="hud mode-badge" id="mode-badge">回放模式</div>
+  <div class="hud mode-badge" id="mode-badge">Replay Mode</div>
 
 <script type="importmap">
 {
@@ -792,7 +792,7 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 const API_BASE = "http://127.0.0.1:8765";
 
 // ───────────────────────── Render mode ─────────────────────────
-// gfootball-style 胶囊体小人 + 手写跑步/踢球动画。球衣按 kit.shirt 染色分队。
+// gfootball-style capsule players + hand-rolled run/kick animation. Kits coloured by kit.shirt per team.
 const SIMPLE_RENDER = true;
 
 // ───────────────────────── Field dimensions (metres) ─────────────────────────
@@ -803,21 +803,21 @@ const GOAL_AREA_W = 18.32, GOAL_AREA_D = 5.5;
 const CENTER_R = 9.15;
 
 // ───────────────────────── Chinese commentary templates ─────────────────────
-const METHOD_CN = { header:"头球", right_foot:"右脚", left_foot:"左脚", free_kick:"任意球", penalty:"点球" };
+const METHOD_LABEL = { header:"header", right_foot:"right foot", left_foot:"left foot", free_kick:"free kick", penalty:"penalty" };
 const GOAL_T = [
-  "第{m}分钟！{scorer}{methodCn}破门！{home} {hs} - {as} {away}！",
-  "球进啦！{scorer}第{m}分钟{methodCn}打入一球！",
-  "{scorer}！就是{scorer}！{methodCn}建功！",
+  "{m}'! {scorer} finishes with a {methodCn}! {home} {hs} - {as} {away}!",
+  "GOAL! {scorer} buries a {methodCn} in the {m}th minute!",
+  "{scorer}! It's {scorer}! A {methodCn} delivers!",
 ];
 const GOAL_ASSIST_T = [
-  "第{m}分钟！{assist}妙传，{scorer}{methodCn}破门！比分 {hs} - {as}！",
-  "漂亮的配合！{assist}助攻，{scorer}{methodCn}得手！",
+  "{m}'! {assist} delivers, {scorer} finishes with a {methodCn}! Score {hs} - {as}!",
+  "Beautiful combination! {assist} the assist, {scorer} the {methodCn} finish!",
 ];
-const SHOT_ON_T = ["{player}的射门被扑！","险！{player}的射门打中门柱！","{player}一脚劲射，门将神勇化解！"];
-const SHOT_OFF_T = ["{player}的射门偏出！","{player}想打远角但偏了！"];
-const CORNER_T = ["{teamZh}获得角球机会。"];
-const YELLOW_T = ["{player}染黄！"];
-const SUB_T = ["换人：{outName}下，{inName}替补登场。"];
+const SHOT_ON_T = ["{player}'s shot is saved!","So close! {player} rattles the post!","{player} fires a thunderbolt — what a save!"];
+const SHOT_OFF_T = ["{player}'s shot drifts wide!","{player} tries the far corner but misses!"];
+const CORNER_T = ["{teamZh} win a corner."];
+const YELLOW_T = ["{player} into the book!"];
+const SUB_T = ["Substitution: {outName} comes off, {inName} enters."];
 
 const pick = a => a[Math.floor(Math.random()*a.length)];
 const fmt = (t, v) => t.replace(/\{(\w+)\}/g, (_,k) => v[k] ?? `{${k}}`);
@@ -2108,11 +2108,11 @@ function buildHighlights(timeline) {
     const m = Math.floor(ev.t / 60);
     if (ev.type === 'goal') {
       if (ev.t > 25)
-        clips.push({ label: `第${m}分钟  ·  进攻推进`, startT: Math.max(0, ev.t - 22), endT: ev.t - 6,  cam: 'tactical' });
-      clips.push({ label: `第${m}分钟  ·  进球！⚽`,  startT: Math.max(0, ev.t - 7),  endT: ev.t + 2,  cam: 'goal_cam' });
-      clips.push({ label: `第${m}分钟  ·  进球庆祝`,  startT: ev.t + 0.5,             endT: ev.t + 8,  cam: 'celebration' });
+        clips.push({ label: `${m}'  ·  Build-up`, startT: Math.max(0, ev.t - 22), endT: ev.t - 6,  cam: 'tactical' });
+      clips.push({ label: `${m}'  ·  Goal! ⚽`,  startT: Math.max(0, ev.t - 7),  endT: ev.t + 2,  cam: 'goal_cam' });
+      clips.push({ label: `${m}'  ·  Celebration`,  startT: ev.t + 0.5,             endT: ev.t + 8,  cam: 'celebration' });
     } else if (ev.type === 'shot_on') {
-      clips.push({ label: `第${m}分钟  ·  险些破门`,  startT: Math.max(0, ev.t - 5),  endT: ev.t + 3,  cam: 'goal_cam' });
+      clips.push({ label: `${m}'  ·  Close call`,  startT: Math.max(0, ev.t - 5),  endT: ev.t + 3,  cam: 'goal_cam' });
     }
   });
   clips.sort((a, b) => a.startT - b.startT);
@@ -2149,11 +2149,11 @@ function softJumpToTime(t) {
 function startHighlightReel() {
   if (!state?.result) return;
   _reelClips = buildHighlights(state.result.timeline);
-  if (!_reelClips.length) { showReelLabel('暂无精彩集锦数据', 2500); return; }
+  if (!_reelClips.length) { showReelLabel('No highlights available yet', 2500); return; }
   _reelIdx   = 0;
   _reelActive = true;
   document.getElementById('reel-nav').classList.add('show');
-  document.getElementById('mode-badge').textContent = '精彩集锦';
+  document.getElementById('mode-badge').textContent = 'Highlights';
   document.getElementById('mode-badge').classList.add('show');
   _playReelClip(_reelClips[0]);
 }
@@ -2204,7 +2204,7 @@ function _applySnap(snap) {
 
 function _startPlayback(startT, endT, cam = 'goal_cam', speed = 1.0, label = '', onEnd = null) {
   if (!_stateRecording.length) {
-    showReelLabel('暂无录像数据', 2200);
+    showReelLabel('No replay data', 2200);
     return false;
   }
   _playbackActive = true;
@@ -2330,7 +2330,7 @@ function _playReelClip(clip) {
         _playReelClip(_reelClips[_reelIdx]);
       } else {
         exitReel();
-        showReelLabel('精彩集锦  ·  播放完毕', 3000);
+        showReelLabel('Highlights · End', 3000);
       }
     },
   );
@@ -2351,17 +2351,17 @@ function checkReelProgress() {
 
 function startReplay() {
   if (!state?.result || !_stateRecording.length) {
-    showReelLabel('暂无录像数据', 2200);
+    showReelLabel('No replay data', 2200);
     return;
   }
   exitReel();
-  document.getElementById('mode-badge').textContent = '完整回放';
+  document.getElementById('mode-badge').textContent = 'Full Replay';
   document.getElementById('mode-badge').classList.add('show');
-  document.getElementById('clip-idx').textContent = '全场';
+  document.getElementById('clip-idx').textContent = 'Full match';
   const lastT = _stateRecording[_stateRecording.length - 1].t;
-  _startPlayback(0, lastT, 'broadcast', 4.0, '▶ 完整回放', () => {
+  _startPlayback(0, lastT, 'broadcast', 4.0, '▶ Full Replay', () => {
     document.getElementById('mode-badge').classList.remove('show');
-    showReelLabel('回放结束', 2000);
+    showReelLabel('Replay ended', 2000);
   });
 }
 
@@ -2439,7 +2439,7 @@ function roundRect(ctx, x, y, w, h, r) {
 // ───────────────────────── Player models ─────────────────────────
 const _gltfLoader = new GLTFLoader();
 
-// 4 个真人 GLB 模型（man1~4）。不存在时复用 man1 作为兜底，避免 404 刷屏。
+// 4 realistic GLB models (man1~4). Reuse man1 as fallback when missing to avoid 404 spam.
 const BASE = 'http://127.0.0.1:8765/static/players/';
 const PLAYER_MODEL_URLS = [
   BASE+'man1.glb', BASE+'man2.glb', BASE+'man3.glb', BASE+'man4.glb',
@@ -2449,14 +2449,14 @@ const FALLBACK_URLS = [
 ];
 const PLAYER_PROTOS = [];   // { scene, animations }[]
 
-// 按场上位置选用的模型索引（8个模型：0-3偏高大，4-7偏灵活）
+// Model index per pitch position (8 models: 0-3 taller/sturdier, 4-7 leaner/quicker)
 const POSITION_MODEL_MAP = {
-  GK: [0, 1],          // 守门员：高大型
-  CB: [1, 2],          // 中后卫：高大结实
-  LB: [3, 4], RB: [3, 4], // 边后卫：标准偏灵活
-  MF: [4, 5],          // 中场：标准型
-  DM: [2, 3],          // 后腰：结实型
-  FW: [6, 7],          // 前锋：灵活型
+  GK: [0, 1],          // GK: tall/sturdy
+  CB: [1, 2],          // CB: tall and sturdy
+  LB: [3, 4], RB: [3, 4], // FB: standard and agile
+  MF: [4, 5],          // MF: standard build
+  DM: [2, 3],          // DM: sturdy
+  FW: [6, 7],          // FW: lean and agile
 };
 function modelIdxByRole(role, playerId) {
   const candidates = POSITION_MODEL_MAP[role] || POSITION_MODEL_MAP['MF'];
@@ -2467,7 +2467,7 @@ const RPM_CACHE = new Map();
 async function preloadAllPlayerModels() {
   if (PLAYER_PROTOS.length) return;
 
-  // 尝试加载 player1.glb；失败则退回 man1.glb
+  // Try player1.glb; fall back to man1.glb on failure
   async function loadWithFallback(url, fallback) {
     try { return await _gltfLoader.loadAsync(url); }
     catch { return await _gltfLoader.loadAsync(fallback); }
@@ -2477,7 +2477,7 @@ async function preloadAllPlayerModels() {
   first.scene.traverse(o => { if (o.isMesh || o.isSkinnedMesh) o.frustumCulled = false; });
   PLAYER_PROTOS.push({ scene: first.scene, animations: first.animations });
 
-  // 其余7个（或3个）后台并行加载
+  // Load the remaining 7 (or 3) in parallel in the background
   const restUrls     = PLAYER_MODEL_URLS.slice(1);
   const restFallback = FALLBACK_URLS.slice(1);
   Promise.all(restUrls.map((url, i) => loadWithFallback(url, restFallback[i % restFallback.length])))
@@ -3045,7 +3045,7 @@ function resetState(result) {
   const homePlayers = result.lineups.home.starters.map((p, i) => {
     const isGK = i === 0;
     const role = isGK ? 'GK' : ROLES[i] || 'FW';
-    const m = makePlayer(isGK ? homeKitGK : homeKitOutfield, p.jersey_number, p.name_zh || p.name, p, role);
+    const m = makePlayer(isGK ? homeKitGK : homeKitOutfield, p.jersey_number, p.name, p, role);
     m.group.position.set(homeFormation[i][0], 0, homeFormation[i][1]);
     root.add(m.group);
     return {
@@ -3062,7 +3062,7 @@ function resetState(result) {
   const awayPlayers = result.lineups.away.starters.map((p, i) => {
     const isGK = i === 0;
     const role = isGK ? 'GK' : ROLES[i] || 'FW';
-    const m = makePlayer(isGK ? awayKitGK : awayKitOutfield, p.jersey_number, p.name_zh || p.name, p, role);
+    const m = makePlayer(isGK ? awayKitGK : awayKitOutfield, p.jersey_number, p.name, p, role);
     m.group.position.set(awayFormation[i][0], 0, awayFormation[i][1]);
     root.add(m.group);
     return {
@@ -3632,8 +3632,8 @@ function _pickZhVoice() {
   if (!voices.length) return null;
   // Prefer a Chinese voice; fall back to any zh-* voice.
   const preferred = ['Tingting', 'Sinji', 'Mei-Jia', 'Ting-Ting', 'Yu-shu',
-                     'Microsoft Yaoyao', 'Microsoft Huihui', 'Google 普通话',
-                     '婷婷', '美佳'];
+                     'Google US English', 'Microsoft Aria', 'Microsoft Guy',
+                     'Samantha', 'Daniel'];
   for (const name of preferred) {
     const v = voices.find(x => x.name.includes(name));
     if (v) return v;
@@ -3686,7 +3686,7 @@ document.getElementById('tts-toggle-btn')?.addEventListener('click', () => {
   setTTSEnabled(!_ttsEnabled);
   // Browsers require a user gesture to start audio — nudge with a near-silent test.
   if (_ttsEnabled && 'speechSynthesis' in window) {
-    const u = new SpeechSynthesisUtterance('解说员开启');
+    const u = new SpeechSynthesisUtterance('Commentary on');
     u.lang = 'zh-CN'; u.volume = 0.6;
     if (_zhVoice) u.voice = _zhVoice;
     try { window.speechSynthesis.speak(u); } catch {}
@@ -3704,8 +3704,8 @@ function showMatchSummary() {
   if (!card) return;
 
   const home = state.result.home_team, away = state.result.away_team;
-  document.getElementById('sum-home-name').textContent = home.name_zh || home.name;
-  document.getElementById('sum-away-name').textContent = away.name_zh || away.name;
+  document.getElementById('sum-home-name').textContent = home.name;
+  document.getElementById('sum-away-name').textContent = away.name;
   const hb = document.getElementById('sum-home-badge');
   const ab = document.getElementById('sum-away-badge');
   hb.textContent = (home.country_code || '?').slice(0, 3);
@@ -3739,7 +3739,7 @@ function showMatchSummary() {
   if (!mvp) {
     // No goals → pick most-active LLM player (most events mentioned)
     const allPlayers = [...state.homePlayers, ...state.awayPlayers];
-    if (allPlayers.length) mvp = allPlayers[0].data?.name_zh || '—';
+    if (allPlayers.length) mvp = allPlayers[0].data?.name || '—';
   }
   document.getElementById('sum-mvp').textContent = mvp || '—';
 
@@ -3757,8 +3757,8 @@ function hideMatchSummary() {
 function showMatchIntro(homeTeam, awayTeam) {
   const intro = document.getElementById('match-intro');
   if (!intro) return;
-  const homeName = homeTeam.name_zh || homeTeam.name || '主队';
-  const awayName = awayTeam.name_zh || awayTeam.name || '客队';
+  const homeName = homeTeam.name || 'Home';
+  const awayName = awayTeam.name || 'Away';
   document.getElementById('intro-home-name').textContent = homeName;
   document.getElementById('intro-away-name').textContent = awayName;
 
@@ -3781,8 +3781,8 @@ function showBanner(text) {
 }
 
 function applyEvent(ev) {
-  const homeZh = state.result.home_team.name_zh || state.result.home_team.name;
-  const awayZh = state.result.away_team.name_zh || state.result.away_team.name;
+  const homeZh = state.result.home_team.name;
+  const awayZh = state.result.away_team.name;
   const vars = {
     m: Math.floor(ev.t / 60),
     scorer: ev.scorer_name || "",
@@ -3854,7 +3854,7 @@ function applyEvent(ev) {
   } else if (ev.type === "substitution") {
     pushLog(fmt(pick(SUB_T), vars), "sub");
   } else if (ev.type === "kickoff") {
-    pushLog("开球！比赛开始！");
+    pushLog("Kick off! The match is underway!");
     // Put ball at centre with a random midfielder of home team
     const mids = playersOf('home').filter(p => p.role === 'MF');
     if (mids.length) {
@@ -3862,10 +3862,10 @@ function applyEvent(ev) {
       state.ball.pos.set(0, 0.22, 0);
     }
   } else if (ev.type === "full_time") {
-    pushLog(`全场比赛结束！终场比分 ${state.homeScore} - ${state.awayScore}`, "goal");
+    pushLog(`Full time! Final score ${state.homeScore} - ${state.awayScore}`, "goal");
     state.playing = false;
     document.getElementById("btn-play").textContent = "▶";
-    showBanner(`全场 ${state.homeScore}-${state.awayScore}`);
+    showBanner(`Full Time ${state.homeScore}-${state.awayScore}`);
     document.getElementById("btn-replay").disabled = false;
     document.getElementById("btn-reel").disabled = false;
   }
@@ -3908,10 +3908,10 @@ function updateHUD() {
   const possA = 100 - possH;
   const fouls = state.fouls || { home: 0, away: 0 };
   stats.innerHTML =
-    `<span>射门</span><span class="v">${state.shots.home} - ${state.shots.away}</span><span></span>` +
-    `<span>角球</span><span class="v">${state.corners.home} - ${state.corners.away}</span><span></span>` +
-    `<span>犯规</span><span class="v">${fouls.home} - ${fouls.away}</span><span></span>` +
-    `<span>控球率</span><span class="v">${possH}% - ${possA}%</span><span></span>`;
+    `<span>Shots</span><span class="v">${state.shots.home} - ${state.shots.away}</span><span></span>` +
+    `<span>Corners</span><span class="v">${state.corners.home} - ${state.corners.away}</span><span></span>` +
+    `<span>Fouls</span><span class="v">${fouls.home} - ${fouls.away}</span><span></span>` +
+    `<span>Possession</span><span class="v">${possH}% - ${possA}%</span><span></span>`;
 }
 
 // ───────────────────────── WebSocket game client ─────────────────────────
@@ -3962,7 +3962,7 @@ function _recordSnapshot(sv) {
 function connectGameWS(matchId) {
   if (gameWS) { gameWS.close(); gameWS = null; }
   currentMatchId = matchId;
-  // 比赛开局时把当前 select 的速度推一次给后端，保持显示与实际一致
+  // On match start, push the current speed selection to the backend so display matches reality
   const initSpeed = Number(document.getElementById('speed-select').value);
   fetch(`${API_BASE}/game/${matchId}/speed`, {
     method: 'POST',
@@ -3986,7 +3986,7 @@ function connectGameWS(matchId) {
       pushCommentary(data.text, data.kind);
     }
   };
-  gameWS.onerror = () => pushLog('⚠ WebSocket 连接失败', '');
+  gameWS.onerror = () => pushLog('⚠ WebSocket connection failed', '');
   gameWS.onclose = () => { gameWS = null; };
 }
 
@@ -3997,9 +3997,9 @@ function _handleServerEvent(ev) {
     state.awayScore = ev.score[1];
     const playerName = ev.player || '?';
     const teamLabel = ev.team === 'home'
-      ? (state.result.home_team.name_zh || state.result.home_team.name)
-      : (state.result.away_team.name_zh || state.result.away_team.name);
-    pushLog(`⚽ 进球！${playerName}（${teamLabel}）${ev.score[0]}:${ev.score[1]}`, 'goal');
+      ? (state.result.home_team.name)
+      : (state.result.away_team.name);
+    pushLog(`⚽ Goal! ${playerName} (${teamLabel}) ${ev.score[0]}:${ev.score[1]}`, 'goal');
     showBanner(`⚽ ${playerName}`);
 
     // ── DRAMATIC GOAL EFFECTS ──
@@ -4037,7 +4037,7 @@ function _handleServerEvent(ev) {
         badge.textContent = '🎬 INSTANT REPLAY';
         badge.classList.add('show');
       }
-      _startPlayback(startT, endT, 'goal_cam', 0.5, '🎬 即时回放', () => {
+      _startPlayback(startT, endT, 'goal_cam', 0.5, '🎬 Instant Replay', () => {
         if (badge) badge.classList.remove('show');
         // Clean state: ensure live mode resumes
         state.cameraMode = 'broadcast';
@@ -4059,7 +4059,7 @@ function _handleServerEvent(ev) {
 
     // Lock camera onto the scorer for the celebration sequence
     const scorer = scoringPlayers.find(
-      p => (p.data?.name_zh === playerName || p.data?.name === playerName)
+      p => (p.data?.name === playerName)
     );
     state.celebrationFocus = scorer || null;
 
@@ -4072,12 +4072,12 @@ function _handleServerEvent(ev) {
       }
     }, 4500);
   } else if (ev.type === 'halftime') {
-    pushLog('上半场结束！', '');
-    showBanner('半场');
+    pushLog('Half time!', '');
+    showBanner('Half Time');
   } else if (ev.type === 'fulltime') {
     const sc = ev.score || [state.homeScore, state.awayScore];
-    pushLog(`全场结束！${sc[0]}:${sc[1]}`, 'goal');
-    showBanner(`全场 ${sc[0]}-${sc[1]}`);
+    pushLog(`Full time! ${sc[0]}:${sc[1]}`, 'goal');
+    showBanner(`Full Time ${sc[0]}-${sc[1]}`);
     state.playing = false;
     document.getElementById('btn-play').textContent = '▶';
     document.getElementById('btn-replay').disabled = false;
@@ -4186,19 +4186,19 @@ function _applyServerState() {
         const text = ev.text || '';
         let cls = '';
         if (text.startsWith('⚽')) cls = 'goal';
-        else if (text.startsWith('⚠️') || text.includes('黄牌') || text.includes('红牌')) cls = 'card';
+        else if (text.startsWith('⚠️') || text.includes('Yellow') || text.includes('Red')) cls = 'card';
         pushLog(text, cls);
         state._lastEventTs = ev.ts;
 
         // Big banner for set-pieces, fouls, cards, offsides — include player name where available
-        // Most events look like:  "🚩 角球 - 阿根廷"  or  "⚠️ 越位 - 罗本"  or  "🟨 黄牌 - 罗德里戈·德保罗"
+        // Most events look like:  "🚩 Corner - Argentina"  or  "⚠️ Offside - Robben"  or  "🟨 Yellow card - Rodrigo De Paul"
         // The dash-suffix is the actor; pass the full text so banner shows context.
         if (text.startsWith('🚩')) showBanner(text);
         else if (text.startsWith('⚪')) showBanner(text);
-        else if (text.startsWith('⚽') && text.includes('球门球')) showBanner(text);
-        else if (text.startsWith('⚠️') && text.includes('越位')) showBanner(text);
-        else if (text.includes('点球！')) showBanner(text);
-        else if (text.startsWith('⚠️') && text.includes('任意球')) showBanner(text);
+        else if (text.startsWith('⚽') && text.includes('Goal kick')) showBanner(text);
+        else if (text.startsWith('⚠️') && text.includes('Offside')) showBanner(text);
+        else if (text.includes('Penalty!')) showBanner(text);
+        else if (text.startsWith('⚠️') && text.includes('Free kick')) showBanner(text);
         else if (text.includes('🟨')) showBanner(text);
         else if (text.includes('🟥')) showBanner(text);
       }
@@ -4220,8 +4220,8 @@ const _ballSpinAxis = new THREE.Vector3();
 
 // Boring rule-generated thoughts — skip these so only LLM tactical thinking shows
 const _BORING_THOUGHTS = new Set([
-  '保持阵型', '备战', '守住球门', '站位', '回位', '保持位置',
-  '向前推进', '保持',
+  'hold shape', 'ready', 'guard the goal', 'position', 'recover', 'stay put',
+  'drive forward', 'hold',
 ]);
 
 function updateThoughtBubbles() {
@@ -4242,7 +4242,7 @@ function updateThoughtBubbles() {
     if (!text) continue;
     // Skip rule-generated boring thoughts unless this player has the ball
     if (!isCelebrating && !p.has_ball
-        && p.decision_source === '规则' && _BORING_THOUGHTS.has(text.trim())) {
+        && p.decision_source === 'rule' && _BORING_THOUGHTS.has(text.trim())) {
       continue;
     }
     _bubbleProjTmp.set(p.pos.x, 3.8, p.pos.z);
@@ -4313,13 +4313,13 @@ function updateCelebrationMotion(dt) {
 }
 
 // ───────────────────────── Player panel ─────────────────────────
-const _ACTION_ZH = {
-  shoot:'射门', pass:'传球', dribble:'带球',
-  move:'跑位', position:'站位', tackle:'抢断', mark:'盯防',
-  through_pass:'直塞', cross:'传中', long_ball:'长传',
-  shield:'护球', make_run:'前插', press:'逼抢', recover:'退防',
-  chase:'追球', intercept:'拦截', clear:'解围',
-  idle:'待机', celebrate:'庆祝', dejected:'沮丧',
+const _ACTION_LABEL = {
+  shoot:'shoot', pass:'pass', dribble:'dribble',
+  move:'move', position:'position', tackle:'tackle', mark:'mark',
+  through_pass:'through', cross:'cross', long_ball:'long ball',
+  shield:'shield', make_run:'run', press:'press', recover:'recover',
+  chase:'chase', intercept:'intercept', clear:'clear',
+  idle:'idle', celebrate:'celebrate', dejected:'dejected',
 };
 
 let _ppVisible = false;
@@ -4348,16 +4348,16 @@ function renderInspector() {
   if (!p) return;
   const title = document.getElementById('llm-inspector-title');
   const body  = document.getElementById('llm-inspector-body');
-  title.textContent = `🧠 ${p.data.jersey_number ?? '?'} ${p.data.name_zh || p.data.name || ''} · ${p.data.position || p.role || ''}`;
+  title.textContent = `🧠 ${p.data.jersey_number ?? '?'} ${p.data.name || ''} · ${p.data.position || p.role || ''}`;
 
   const src = p.decision_source || '?';
   const srcBadge =
     src === 'LLM'   ? '<span class="ins-badge llm">LLM</span>'
-  : src === '规则' ? '<span class="ins-badge rule">规则</span>'
-  : src === '反应' ? '<span class="ins-badge auto">反应</span>'
+  : src === 'rule' ? '<span class="ins-badge rule">rule</span>'
+  : src === 'reactive' ? '<span class="ins-badge auto">reactive</span>'
   : `<span class="ins-badge">${src}</span>`;
   const reactive = p.reactive_override
-    ? `<span class="ins-badge auto">反射:${p.reactive_override}</span>`
+    ? `<span class="ins-badge auto">reflex:${p.reactive_override}</span>`
     : '';
 
   // Exec state
@@ -4374,45 +4374,45 @@ function renderInspector() {
     const prog = Math.round((p.charging_progress || 0) * 100);
     chargeHtml = `
       <div class="ins-section">
-        <div class="ins-label">蓄力 · ${p.charging_action}</div>
+        <div class="ins-label">Charging · ${p.charging_action}</div>
         <div class="ins-charge-bar"><div style="width:${prog}%"></div></div>
       </div>`;
   }
 
-  // Observation (LLM 看到的)
+  // Observation (what the LLM saw)
   const obs = p.observation;
-  const obsAge = p.observation_age_s != null ? `${p.observation_age_s}s 前` : '无';
+  const obsAge = p.observation_age_s != null ? `${p.observation_age_s}s ago` : 'none';
   const obsHtml = obs
     ? `<div class="ins-json">${_escapeHtml(JSON.stringify(obs, null, 2))}</div>`
-    : '<div style="color:var(--muted);font-size:11px;">尚未调用过 LLM</div>';
+    : '<div style="color:var(--muted);font-size:11px;">No LLM call yet</div>';
 
   // LLM response
   const rsp = p.llm_response;
   const rspHtml = rsp
     ? `<div class="ins-json">${_escapeHtml(JSON.stringify(rsp, null, 2))}</div>`
-    : '<div style="color:var(--muted);font-size:11px;">尚无 LLM 回复</div>';
+    : '<div style="color:var(--muted);font-size:11px;">No LLM reply yet</div>';
 
   const lat = p.llm_latency_ms != null ? `${p.llm_latency_ms} ms` : '-';
 
   body.innerHTML = `
     <div class="ins-section">
-      <div class="ins-label">执行状态</div>
+      <div class="ins-label">Execution</div>
       <div class="ins-kv">
-        <div class="k">决策</div><div class="v">${srcBadge}${reactive}</div>
-        <div class="k">动作</div><div class="v">${_ACTION_ZH[p.action] || p.action || '-'} ${p.has_ball ? '⚽' : ''}</div>
-        <div class="k">想法</div><div class="v">${_escapeHtml(p.thought || '-')}</div>
-        <div class="k">位置</div><div class="v">[${p.pos.x.toFixed(1)}, ${p.pos.z.toFixed(1)}]</div>
-        <div class="k">目标</div><div class="v">[${p.target.x.toFixed(1)}, ${p.target.z.toFixed(1)}]  (${dist})</div>
-        <div class="k">速度</div><div class="v">${speed}</div>
+        <div class="k">Source</div><div class="v">${srcBadge}${reactive}</div>
+        <div class="k">Action</div><div class="v">${_ACTION_LABEL[p.action] || p.action || '-'} ${p.has_ball ? '⚽' : ''}</div>
+        <div class="k">Thought</div><div class="v">${_escapeHtml(p.thought || '-')}</div>
+        <div class="k">Position</div><div class="v">[${p.pos.x.toFixed(1)}, ${p.pos.z.toFixed(1)}]</div>
+        <div class="k">Target</div><div class="v">[${p.target.x.toFixed(1)}, ${p.target.z.toFixed(1)}]  (${dist})</div>
+        <div class="k">Velocity</div><div class="v">${speed}</div>
       </div>
     </div>
     ${chargeHtml}
     <div class="ins-section">
-      <div class="ins-label">LLM 输入 · 观测（${obsAge}，延迟 ${lat}）</div>
+      <div class="ins-label">LLM input · observation (${obsAge}, latency ${lat})</div>
       ${obsHtml}
     </div>
     <div class="ins-section">
-      <div class="ins-label">LLM 输出 · 决策</div>
+      <div class="ins-label">LLM output · decision</div>
       ${rspHtml}
     </div>
   `;
@@ -4429,16 +4429,16 @@ function updatePlayerPanel() {
   _ppLastUpdate = now;
 
   const body = document.getElementById('player-panel-body');
-  const homeTeamName = state.result.home_team.name_zh || state.result.home_team.name || '主队';
-  const awayTeamName = state.result.away_team.name_zh || state.result.away_team.name || '客队';
+  const homeTeamName = state.result.home_team.name || 'Home';
+  const awayTeamName = state.result.away_team.name || 'Away';
 
   function makeRow(p) {
     const pid  = p.data?.id;
     const num = p.data.jersey_number ?? '';
-    const name = p.data.name_zh || p.data.name || '';
+    const name = p.data.name || '';
     const role = p.role || '';
     const action = p.action || 'idle';
-    const actionZh = _ACTION_ZH[action] || action;
+    const actionLabel = _ACTION_LABEL[action] || action;
     const thought = p.thought || '';
     const isLLM = p.decision_source === 'LLM';
     const ballDot = p.has_ball ? '<span class="pp-ball-dot"></span>' : '';
@@ -4447,9 +4447,9 @@ function updatePlayerPanel() {
       <div class="pp-num">${num}</div>
       <div class="pp-name">${ballDot}${name}</div>
       <div class="pp-role">${role}</div>
-      <div class="pp-action ${action}${isLLM ? ' llm' : ''}">${actionZh}</div>
+      <div class="pp-action ${action}${isLLM ? ' llm' : ''}">${actionLabel}</div>
       <div class="pp-thought">${thought}</div>
-      <button class="pp-inspect-btn${active}" data-pid="${pid}" title="查看 LLM 详情">🧠</button>
+      <button class="pp-inspect-btn${active}" data-pid="${pid}" title="View LLM details">🧠</button>
     </div>`;
   }
 
@@ -4869,8 +4869,8 @@ async function loadTeams() {
   const awaySel = document.getElementById("away-team");
   homeSel.innerHTML = ""; awaySel.innerHTML = "";
   teams.forEach(t => {
-    homeSel.innerHTML += `<option value="${t.id}">${t.name_zh || t.name}</option>`;
-    awaySel.innerHTML += `<option value="${t.id}">${t.name_zh || t.name}</option>`;
+    homeSel.innerHTML += `<option value="${t.id}">${t.name}</option>`;
+    awaySel.innerHTML += `<option value="${t.id}">${t.name}</option>`;
   });
   if (teams.length >= 2) {
     homeSel.value = teams[0].id;
@@ -4953,7 +4953,7 @@ function applyFacePhoto(player, url) {
 async function simulate() {
   const home_team_id = Number(document.getElementById("home-team").value);
   const away_team_id = Number(document.getElementById("away-team").value);
-  if (home_team_id === away_team_id) { alert("请选择两支不同的球队"); return; }
+  if (home_team_id === away_team_id) { alert("Please pick two different teams"); return; }
   document.getElementById("btn-simulate").disabled = true;
   document.getElementById("btn-resim").disabled = true;
   // Drop any previous match's WS / state so we don't mix old frames into the new game.
@@ -4964,14 +4964,14 @@ async function simulate() {
   hideMatchSummary?.();
   document.getElementById("btn-replay").disabled = true;
   document.getElementById("btn-reel").disabled = true;
-  document.getElementById("log").innerHTML = '<div style="color:var(--muted);padding:20px 0;text-align:center;">正在加载 3D 人物模型…</div>';
+  document.getElementById("log").innerHTML = '<div style="color:var(--muted);padding:20px 0;text-align:center;">Loading 3D character models…</div>';
   try { await preloadAllPlayerModels(); }
   catch(e) {
-    document.getElementById("log").innerHTML = `<div style="color:#ff7b72;padding:16px;">加载人物模型失败: ${e.message}<br>请确认后端已启动。</div>`;
+    document.getElementById("log").innerHTML = `<div style="color:#ff7b72;padding:16px;">Failed to load character models: ${e.message}<br>Make sure the backend is running.</div>`;
     document.getElementById("btn-simulate").disabled = false;
     return;
   }
-  document.getElementById("log").innerHTML = '<div style="color:var(--muted);padding:20px 0;text-align:center;">🤖 正在启动 LLM 球员智能体…</div>';
+  document.getElementById("log").innerHTML = '<div style="color:var(--muted);padding:20px 0;text-align:center;">🤖 Starting LLM player agents…</div>';
   const r = await fetch(`${API_BASE}/game/start`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -4981,13 +4981,13 @@ async function simulate() {
   try {
     state = resetState(result);
   } catch(e) {
-    document.getElementById("log").innerHTML = `<div style="color:#ff7b72;padding:16px;">建立场景失败: ${e.message}<br><small>${e.stack}</small></div>`;
+    document.getElementById("log").innerHTML = `<div style="color:#ff7b72;padding:16px;">Failed to build scene: ${e.message}<br><small>${e.stack}</small></div>`;
     document.getElementById("btn-simulate").disabled = false;
     document.getElementById("btn-resim").disabled = false;
     return;
   }
-  document.getElementById("home-label").textContent = result.home_team.name_zh || result.home_team.name;
-  document.getElementById("away-label").textContent = result.away_team.name_zh || result.away_team.name;
+  document.getElementById("home-label").textContent = result.home_team.name;
+  document.getElementById("away-label").textContent = result.away_team.name;
   document.getElementById("home-swatch").style.background = result.home_team.primary_color;
   document.getElementById("away-swatch").style.background = result.away_team.primary_color;
   document.getElementById("home-form").textContent = result.lineups.home.formation;
@@ -5002,7 +5002,7 @@ async function simulate() {
 
   // Connect WebSocket — server drives the game
   connectGameWS(result.match_id);
-  pushLog('🤖 LLM 球员智能体已启动，22名球员正在思考中…', '');
+  pushLog('🤖 LLM player agents online — 22 players are thinking…', '');
 
   // ── Pre-match VS intro animation ──
   showMatchIntro(result.home_team, result.away_team);
@@ -5020,7 +5020,7 @@ async function simulate() {
       const player = side.players[idx];
       if (!player) return;
       const kit = side.kitFn(idx);
-      const nameZh = p.name_zh || p.name;
+      const nameZh = p.name;
       if (p.photo_url && p.photo_url.startsWith('https://models.readyplayer.me')) {
         // Load full 3D avatar (async, non-blocking)
         swapToRPMAvatar(player, p.photo_url, kit, p.jersey_number, nameZh);
@@ -5058,7 +5058,7 @@ document.getElementById("btn-play").addEventListener("click", () => {
 document.getElementById("speed-select").addEventListener("change", e => {
   const v = Number(e.target.value);
   if (state) state.speed = v;
-  // LLM 模式：把档位推到后端，让 state.speed_mult 真的变。fallback 模式没有 matchId。
+  // LLM mode: push the gear to the backend so state.speed_mult actually changes. Fallback mode has no matchId.
   if (currentMatchId) {
     fetch(`${API_BASE}/game/${currentMatchId}/speed`, {
       method: 'POST',
@@ -5100,12 +5100,12 @@ document.getElementById("btn-next-clip").addEventListener("click", () => {
 document.getElementById("btn-exit-reel").addEventListener("click", exitReel);
 document.getElementById("btn-pause-playback").addEventListener("click", _togglePlaybackPause);
 
-// 速度按钮（回放速度，与比赛实时速度独立）
+// Speed buttons (replay speed, independent from live match speed)
 document.querySelectorAll('#reel-nav .speed-row button').forEach(b => {
   b.addEventListener('click', () => _setPlaybackSpeed(Number(b.dataset.spd)));
 });
 
-// 进度条点击 + 拖动
+// Progress bar click + drag
 (function setupScrubInteraction() {
   const wrap = document.getElementById('scrub-wrap');
   let dragging = false;
@@ -5127,7 +5127,7 @@ document.querySelectorAll('#reel-nav .speed-row button').forEach(b => {
 
 addEventListener('keydown', e => {
   if (!state) return;
-  // 回放中：空格 暂停，←/→ 跳到上一/下一事件
+  // During replay: Space = pause, ←/→ = previous/next event
   if (_playbackActive) {
     if (e.key === ' ') { e.preventDefault(); _togglePlaybackPause(); return; }
     if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
@@ -5201,7 +5201,7 @@ addEventListener('keydown', e => {
 // Boot
 loadTeams().catch(err => {
   document.getElementById("log").innerHTML =
-    `<div style="color:#ff7b72;padding:16px;">无法连接后端 (${API_BASE})。<br>请在 <code>backend/</code> 下运行:<br><code style="font-size:11px">python3 -m uvicorn app.main:app --port 8765</code></div>`;
+    `<div style="color:#ff7b72;padding:16px;">Cannot reach backend (${API_BASE}).<br>Run from <code>backend/</code>:<br><code style="font-size:11px">python3 -m uvicorn app.main:app --port 8765</code></div>`;
 });
 </script>
 </body>

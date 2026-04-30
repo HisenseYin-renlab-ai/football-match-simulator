@@ -67,7 +67,7 @@ def health() -> dict:
 def list_teams() -> list[dict]:
     with db() as conn:
         rows = conn.execute(
-            "SELECT id, name, name_zh, country_code, primary_color, secondary_color, elo_rating "
+            "SELECT id, name, country_code, primary_color, secondary_color, elo_rating "
             "FROM teams ORDER BY elo_rating DESC"
         ).fetchall()
     return [dict(r) for r in rows]
@@ -77,7 +77,7 @@ def list_teams() -> list[dict]:
 def team_players(team_id: int) -> list[dict]:
     with db() as conn:
         rows = conn.execute(
-            """SELECT id, full_name, name_zh, position, jersey_number, overall,
+            """SELECT id, full_name, position, jersey_number, overall,
                       pace, shooting, passing, dribbling, defending, physical,
                       photo_url, is_starter
                  FROM players WHERE team_id = ? ORDER BY is_starter DESC, overall DESC""",
@@ -158,7 +158,6 @@ async def game_start(req: GameStartRequest) -> dict:
         return {
             "id": p["id"],
             "name": p["full_name"],
-            "name_zh": p.get("name_zh"),
             "position": p["position"],
             "jersey_number": p.get("jersey_number"),
             "overall": p.get("overall"),

@@ -77,9 +77,9 @@ def generate_goals(
         events.append({
             "t": minute * 60 + int(rng.integers(0, 60)),
             "type": "goal", "team": "home",
-            "scorer_id": scorer["id"], "scorer_name": scorer.get("name_zh") or scorer["full_name"],
+            "scorer_id": scorer["id"], "scorer_name": scorer["full_name"],
             "assist_id": assist["id"] if assist else None,
-            "assist_name": (assist.get("name_zh") or assist["full_name"]) if assist else None,
+            "assist_name": assist["full_name"] if assist else None,
             "method": method,
         })
     for minute in sample_goal_minutes(n_away, rng):
@@ -89,9 +89,9 @@ def generate_goals(
         events.append({
             "t": minute * 60 + int(rng.integers(0, 60)),
             "type": "goal", "team": "away",
-            "scorer_id": scorer["id"], "scorer_name": scorer.get("name_zh") or scorer["full_name"],
+            "scorer_id": scorer["id"], "scorer_name": scorer["full_name"],
             "assist_id": assist["id"] if assist else None,
-            "assist_name": (assist.get("name_zh") or assist["full_name"]) if assist else None,
+            "assist_name": assist["full_name"] if assist else None,
             "method": method,
         })
     return events
@@ -110,7 +110,7 @@ def generate_shots(
             "t": t, "type": "shot_on" if on_target else "shot_off",
             "team": team,
             "player_id": shooter["id"],
-            "player_name": shooter.get("name_zh") or shooter["full_name"],
+            "player_name": shooter["full_name"],
         })
     return events
 
@@ -132,7 +132,7 @@ def generate_cards(starters: list[dict], team: str, rng: np.random.Generator) ->
                 "t": int(rng.integers(10 * 60, 90 * 60)),
                 "type": "yellow_card", "team": team,
                 "player_id": p["id"],
-                "player_name": p.get("name_zh") or p["full_name"],
+                "player_name": p["full_name"],
             })
     return events
 
@@ -165,8 +165,8 @@ def generate_substitutions(
         events.append({
             "t": minute * 60,
             "type": "substitution", "team": team,
-            "out_id": out_p["id"], "out_name": out_p.get("name_zh") or out_p["full_name"],
-            "in_id": in_p["id"], "in_name": in_p.get("name_zh") or in_p["full_name"],
+            "out_id": out_p["id"], "out_name": out_p["full_name"],
+            "in_id": in_p["id"], "in_name": in_p["full_name"],
         })
     return events
 
